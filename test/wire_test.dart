@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:is_action_outcome_vocabulary/is_action_outcome_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:test/test.dart';
@@ -184,15 +184,61 @@ void main() {
     });
   });
 
-  group('ProgramMessage<ExecResult>', () {
-    test('round-trips Finished', () {
+  group('Printed', () {
+    test('round-trips', () {
+      final decoded = decodePrinted(
+        encodePrinted(const Printed(Channel.stderr, 'oops')),
+      );
+      expect(decoded.channel, Channel.stderr);
+      expect(decoded.text, 'oops');
+    });
+
+    test('refuses an unknown channel', () {
+      expect(
+        () =>
+            decodePrinted({'kind': 'printed', 'channel': 'stdlog', 'text': ''}),
+        throwsFormatException,
+      );
+    });
+
+    test('refuses a model reply piece, naming the kind', () {
+      expect(
+        () => decodePrinted({'kind': 'replyArriving', 'text': 'hi'}),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('printed.kind'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('ProgramMessage<Printed, ExecResult>', () {
+    test('round-trips Reported', () {
       final decoded = decodeProgramMessage(
-        encodeProgramMessage(
-          Finished<ExecResult>(Ran(const Exited(1, stdout: '', stderr: 'no'))),
+        encodeProgramMessage<Printed, ExecResult>(
+          const Reported(Printed(Channel.stdout, 'out\n')),
+          encodePrinted,
           encodeExecResult,
         ),
+        decodePrinted,
         decodeExecResult,
-      ) as Finished<ExecResult>;
+      ) as Reported<Printed, ExecResult>;
+      expect(decoded.progress.text, 'out\n');
+    });
+
+    test('round-trips Finished', () {
+      final decoded = decodeProgramMessage(
+        encodeProgramMessage<Printed, ExecResult>(
+          Finished(Ran(const Exited(1, stdout: '', stderr: 'no'))),
+          encodePrinted,
+          encodeExecResult,
+        ),
+        decodePrinted,
+        decodeExecResult,
+      ) as Finished<Printed, ExecResult>;
       final exited = (decoded.outcome as Ran<ExecResult>).output as Exited;
       expect(exited.exitCode, 1);
       expect(exited.stderr, 'no');
@@ -205,7 +251,10 @@ void main() {
       expect(
         jsonEncode(
           encodeProgramMessage(
-            const Reported<ExecResult>(Printed(Channel.stdout, 'out\n')),
+            const Reported<Printed, ExecResult>(
+              Printed(Channel.stdout, 'out\n'),
+            ),
+            encodePrinted,
             encodeExecResult,
           ),
         ),
@@ -215,9 +264,10 @@ void main() {
       expect(
         jsonEncode(
           encodeProgramMessage(
-            Finished<ExecResult>(
+            Finished<Printed, ExecResult>(
               Ran(const Exited(0, stdout: 'out\n', stderr: 'err\n')),
             ),
+            encodePrinted,
             encodeExecResult,
           ),
         ),
@@ -227,9 +277,10 @@ void main() {
       expect(
         jsonEncode(
           encodeProgramMessage(
-            Finished<ExecResult>(
+            Finished<Printed, ExecResult>(
               Ran(const Killed('timed out after 5s', stdout: '', stderr: '')),
             ),
+            encodePrinted,
             encodeExecResult,
           ),
         ),

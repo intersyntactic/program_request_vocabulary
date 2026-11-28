@@ -14,8 +14,10 @@ Starting programs by name.
 - `ExecResult` is what a program did once it started: it `Exited`, or the
   driver `Killed` it.
 - `RunsPrograms` and `ListsInstalledPrograms` are the driver interfaces.
-  `RunsPrograms` returns an `Outcome` and reports `Progress` as it goes,
-  both from `is_action_outcome_vocabulary`.
+  `RunsPrograms` returns an `Outcome`, from `is_outcome_vocabulary`, and
+  reports each `Printed` line as the program prints it. Across a wire the
+  lines and then the outcome travel as `ProgramMessage<Printed,
+  ExecResult>`, also from `is_outcome_vocabulary`.
 
 `encodeX` / `decodeX` carry each type as JSON. A decode throws a
 `FormatException` naming the field.

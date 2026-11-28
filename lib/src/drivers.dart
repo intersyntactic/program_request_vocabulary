@@ -1,15 +1,16 @@
-import 'package:is_action_outcome_vocabulary/is_action_outcome_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
+import 'printed.dart';
 import 'program.dart';
 
-/// Runs a program as a process from start to exit (or kill), reporting what
-/// it prints as it prints it. How long it may run, and when it is killed,
-/// is the driver's.
+/// Runs a program as a process from start to exit (or kill), reporting each
+/// [Printed] to [report] as it prints it. How long it may run, and when it
+/// is killed, is the driver's.
 abstract interface class RunsPrograms {
   Future<Outcome<ExecResult>> runProgram(
     ProgramName program,
     Args args, {
-    required Report report,
+    required void Function(Printed printed) report,
   });
 }
 

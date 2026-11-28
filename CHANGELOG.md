@@ -9,5 +9,9 @@
   driver interfaces, moved unchanged from `is_effects` 0.20.0, JSON
   unchanged.
 - `RunsPrograms` no longer implements `CarriesOutActions`, which is gone.
-  `Progress`, `Report` and `ProgramMessage` are in
-  `is_action_outcome_vocabulary`.
+- `Printed` and `Channel`, from `is_effects`' `Progress`, are here with
+  `encodePrinted` / `decodePrinted`, the same JSON as before.
+  `RunsPrograms.runProgram` takes `void Function(Printed printed) report`
+  in place of `Report`, so a program driver can only report a printed
+  line. `Outcome` and `ProgramMessage<P, O>` are in
+  `is_outcome_vocabulary`.

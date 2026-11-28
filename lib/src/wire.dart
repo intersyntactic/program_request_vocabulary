@@ -1,5 +1,6 @@
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 
+import 'printed.dart';
 import 'program.dart';
 
 /// [json] as a `Map<String, Object?>`, or a [FormatException] naming
@@ -20,6 +21,32 @@ int _int(Object? json, String field) => switch (json) {
   final int n => n,
   _ => throw FormatException('$field: not an int'),
 };
+
+// Printed: keeps the `kind` it had as a case of is_effects' Progress, so a
+// deployed program_driver's lines read the same.
+
+Object? encodePrinted(Printed printed) => {
+  'kind': 'printed',
+  'channel': printed.channel.name,
+  'text': printed.text,
+};
+
+Printed decodePrinted(Object? json, [String field = 'printed']) {
+  final map = _object(json, field);
+  // wire-ok: this is the wire; decodeX pairs with encodeX above
+  if (map['kind'] != 'printed') {
+    throw FormatException('$field.kind: not "printed" (${map['kind']})');
+  }
+  // wire-ok: this is the wire; decodeX pairs with encodeX above
+  final channel = switch (map['channel']) {
+    'stdout' => Channel.stdout,
+    'stderr' => Channel.stderr,
+    final other => throw FormatException(
+      '$field.channel: not "stdout" or "stderr" ($other)',
+    ),
+  };
+  return Printed(channel, _string(map['text'], '$field.text'));
+}
 
 // ProgramName
 

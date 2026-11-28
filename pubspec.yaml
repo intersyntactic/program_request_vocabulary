@@ -9,7 +9,7 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
-  is_action_outcome_vocabulary: ^0.1.0
+  is_outcome_vocabulary: ^0.1.0
   is_relative_path_vocabulary: ^0.1.0
 
 dev_dependencies:

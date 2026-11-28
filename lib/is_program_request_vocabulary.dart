@@ -3,5 +3,6 @@
 library;
 
 export 'src/drivers.dart';
+export 'src/printed.dart';
 export 'src/program.dart';
 export 'src/wire.dart';

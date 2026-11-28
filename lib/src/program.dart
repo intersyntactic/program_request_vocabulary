@@ -1,4 +1,4 @@
-import 'package:is_action_outcome_vocabulary/is_action_outcome_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 
 /// A program this machine can start, by name, such as `git`: named, never
