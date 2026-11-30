@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- **Breaking:** on `is_outcome_vocabulary` ^0.2.0, so the `Outcome` that
+  `RunsPrograms.runProgram` returns is 0.2.0's. Nothing else changes.
+
 ## 0.2.0
 
 - **Breaking:** every `encodeX` / `decodeX` function is gone.
