@@ -15,12 +15,12 @@ Starting programs by name.
   driver `Killed` it.
 - `RunsPrograms` and `ListsInstalledPrograms` are the driver interfaces.
   `RunsPrograms` returns an `Outcome`, from `is_outcome_vocabulary`, and
-  reports each `Printed` line as the program prints it. Across a wire the
-  lines and then the outcome travel as `ProgramMessage<Printed,
-  ExecResult>`, also from `is_outcome_vocabulary`.
+  reports each `Printed` line as the program prints it.
 
-`encodeX` / `decodeX` carry each type as JSON. A decode throws a
-`FormatException` naming the field.
+`ProgramName`, `Args` and `ExecResult` each carry themselves as JSON with
+`toJson` and `fromJson`. A `fromJson` refuses a key it doesn't read, so a
+misspelt field is a `FormatException` naming it, not a field silently
+missing. `Printed` and `ProgramRequest` have no JSON.
 
-It holds types and does nothing, and depends only on `dart:core` and other
-vocabularies.
+It holds types and does nothing, and depends only on `dart:core`,
+`checked_json` and other vocabularies.
