@@ -62,18 +62,22 @@ final class Args {
 
   /// `stdin` is written even when null.
   JsonObject toJson() =>
-      .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.value});
+      .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.toJson()});
 
-  /// [json] as what a program is given; a missing `inFolder` is the root,
-  /// and a key it doesn't read is a [JsonFieldException].
+  /// [json] as what a program is given; a missing `inFolder` is the root.
+  /// A key it doesn't read, or an `inFolder` not already in normal form,
+  /// is a [JsonFieldException].
   factory Args.fromJson(Object? json) => _object(json, 'args').strictly(
     (r) => Args(
       r.strings('args'),
       stdin: r.stringOrNull('stdin'),
-      inFolder: switch (r.stringOrNull('inFolder')) {
-        null => RelativePath.root,
-        final raw => RelativePath(raw),
-      },
+      inFolder:
+          r.parsedOrNull(
+            'inFolder',
+            RelativePath.parse,
+            'a normalised relative path',
+          ) ??
+          RelativePath.root,
     ),
   );
 }
@@ -83,7 +87,7 @@ sealed class ProgramRequest {
   const ProgramRequest();
 }
 
-/// Run [program] with [args]; the answer is a line per [ProgramMessage].
+/// Run [program] with [args].
 final class RunProgramRequest extends ProgramRequest {
   const RunProgramRequest(this.program, this.args);
 

@@ -97,6 +97,16 @@ void main() {
       );
     });
 
+    test('refuses an inFolder not in normal form, naming it', () {
+      for (final raw in ['/a', 'a/./b', 'a/']) {
+        expect(
+          () => Args.fromJson({'args': <Object?>[], 'inFolder': raw}),
+          _refusedNaming('inFolder'),
+          reason: raw,
+        );
+      }
+    });
+
     test('refuses a non-string argument or a non-object', () {
       expect(
         () => Args.fromJson({

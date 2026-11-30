@@ -10,7 +10,10 @@
 - **Breaking:** the program-driver socket's JSON is gone: `Printed`,
   `ProgramRequest`, `ProgramToRun` and the program-name set have no
   encoding here. The logbook replaces that socket.
-- Depends on `checked_json`.
+- **Breaking:** `Args.fromJson` refuses an `inFolder` not already in
+  normal form, such as `/a`, `a/./b` or `a/`. Every writer has only ever
+  written the normalised form.
+- Depends on `checked_json` and `is_relative_path_vocabulary` ^0.2.0.
 
 ## 0.1.0
 
