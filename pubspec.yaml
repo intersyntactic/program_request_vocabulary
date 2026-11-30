@@ -1,14 +1,15 @@
 name: is_program_request_vocabulary
 description: >-
   Starting programs by name: what a program is given, what it did, the
-  requests, and the driver interfaces, with their JSON.
-version: 0.1.0
+  requests, and the driver interfaces.
+version: 0.2.0
 repository: https://github.com/intersyntactic/program_request_vocabulary
 
 environment:
   sdk: ^3.13.0
 
 dependencies:
+  checked_json: ^0.5.0
   is_outcome_vocabulary: ^0.1.0
   is_relative_path_vocabulary: ^0.1.0
 

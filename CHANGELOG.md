@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking:** every `encodeX` / `decodeX` function is gone.
+  `ProgramName`, `Args` and `ExecResult` have their own `toJson` and
+  `fromJson`, writing the same JSON as before.
+- **Breaking:** `fromJson` refuses a key it doesn't read, so JSON with an
+  extra or misspelt field that 0.1.0 accepted is now a `FormatException`.
+- **Breaking:** the program-driver socket's JSON is gone: `Printed`,
+  `ProgramRequest`, `ProgramToRun` and the program-name set have no
+  encoding here. The logbook replaces that socket.
+- Depends on `checked_json`.
+
 ## 0.1.0
 
 - `ProgramName`, `Args`, `ProgramRequest` (`RunProgramRequest`,

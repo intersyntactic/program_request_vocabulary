@@ -1,3 +1,4 @@
+import 'package:checked_json/checked_json.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 
@@ -21,6 +22,17 @@ final class ProgramName {
       : ProgramName._(raw);
 
   final String value;
+
+  /// The name as a JSON string.
+  String toJson() => value;
+
+  /// [json] as a program's name, or a [FormatException] when it is not a
+  /// string or breaks [parse]'s rule.
+  factory ProgramName.fromJson(Object? json) => switch (json) {
+    final String raw =>
+      parse(raw) ?? (throw FormatException('not a program name: $raw')),
+    _ => throw FormatException('a program name is a string, not $json'),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -47,6 +59,23 @@ final class Args {
   /// The folder it runs in, relative to the driver's root. Whether this may
   /// leave that root is the operator's choice, enforced by the driver.
   final RelativePath inFolder;
+
+  /// `stdin` is written even when null.
+  JsonObject toJson() =>
+      .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.value});
+
+  /// [json] as what a program is given; a missing `inFolder` is the root,
+  /// and a key it doesn't read is a [JsonFieldException].
+  factory Args.fromJson(Object? json) => _object(json, 'args').strictly(
+    (r) => Args(
+      r.strings('args'),
+      stdin: r.stringOrNull('stdin'),
+      inFolder: switch (r.stringOrNull('inFolder')) {
+        null => RelativePath.root,
+        final raw => RelativePath(raw),
+      },
+    ),
+  );
 }
 
 /// What the airlock asks the program driver to do.
@@ -62,8 +91,7 @@ final class RunProgramRequest extends ProgramRequest {
   final Args args;
 }
 
-/// Say which programs are installed; the answer is one line, their names
-/// as a sorted JSON list.
+/// Say which programs are installed.
 final class ListInstalledProgramsRequest extends ProgramRequest {
   const ListInstalledProgramsRequest();
 }
@@ -77,7 +105,49 @@ sealed class ExecResult {
 
   final String stdout;
   final String stderr;
+
+  /// A `kind` of `exited` or `killed`, then the case's fields.
+  JsonObject toJson() => switch (this) {
+    Exited(:final exitCode) => .of({
+      'kind': _ExecResultKind.exited.name,
+      'exitCode': exitCode,
+      'stdout': stdout,
+      'stderr': stderr,
+    }),
+    Killed(:final why) => .of({
+      'kind': _ExecResultKind.killed.name,
+      'why': why,
+      'stdout': stdout,
+      'stderr': stderr,
+    }),
+  };
+
+  /// [json] as a result; a `kind` it doesn't know, or a key that case
+  /// doesn't read, is a [JsonFieldException].
+  factory ExecResult.fromJson(Object? json) =>
+      _object(json, 'an exec result').strictly(
+        (r) => switch (r.oneOf('kind', _ExecResultKind.values, (k) => k.name)) {
+          _ExecResultKind.exited => Exited(
+            r.integer('exitCode'),
+            stdout: r.string('stdout'),
+            stderr: r.string('stderr'),
+          ),
+          _ExecResultKind.killed => Killed(
+            r.string('why'),
+            stdout: r.string('stdout'),
+            stderr: r.string('stderr'),
+          ),
+        },
+      );
 }
+
+/// Which case an [ExecResult]'s JSON holds; its name is the `kind`.
+enum _ExecResultKind { exited, killed }
+
+/// [json] as a JSON object, or a [FormatException] saying it should have
+/// been [what].
+JsonObject _object(Object? json, String what) =>
+    JsonObject.parse(json) ?? (throw FormatException('not $what: $json'));
 
 /// It ended by itself, with [exitCode].
 final class Exited extends ExecResult {
