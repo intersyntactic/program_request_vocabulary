@@ -1,16 +1,32 @@
 import 'dart:convert';
 
+import 'package:checked_json/checked_json.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:test/test.dart';
 
-/// A [FormatException] whose message holds [text].
+/// A [JsonFieldException] whose message holds [text].
 Matcher _refusedNaming(String text) => throwsA(
-  isA<FormatException>().having((e) => e.message, 'message', contains(text)),
+  isA<JsonFieldException>().having((e) => e.message, 'message', contains(text)),
 );
 
+/// A [JsonFieldException] at [path] whose message never repeats [sent].
+Matcher _refusedAt(String path, {String? sent}) => throwsA(
+  isA<JsonFieldException>()
+      .having((e) => '${e.path}', 'path', path)
+      .having(
+        (e) => e.message,
+        'message',
+        sent == null ? anything : isNot(contains(sent)),
+      ),
+);
+
+/// [text] decoded as the wire would hand it over.
+JsonValue _wire(String text) => JsonValue.decode(text);
+
 /// [value] through JSON text and back, as it would cross a wire.
-Object? _overTheWire(Object? value) => jsonDecode(jsonEncode(value));
+JsonValue _overTheWire(Object? value) => _wire(jsonEncode(value));
 
 void main() {
   group('ProgramName', () {
@@ -21,10 +37,13 @@ void main() {
     });
 
     test('refuses a name that breaks the rule, or a non-string', () {
-      expect(() => ProgramName.fromJson('git status'), _refusedNaming('git'));
-      expect(() => ProgramName.fromJson('/bin/sh'), throwsFormatException);
-      expect(() => ProgramName.fromJson(3), throwsFormatException);
-      expect(() => ProgramName.fromJson(null), throwsFormatException);
+      for (final text in ['"git status"', '"/bin/sh"', '3', 'null']) {
+        expect(
+          () => ProgramName.fromJson(_wire(text)),
+          _refusedNaming('a program name'),
+          reason: text,
+        );
+      }
     });
 
     test('refuses a path, a dot name or a NUL: a program is named', () {
@@ -85,23 +104,29 @@ void main() {
     });
 
     test('reads a missing stdin and inFolder as none and the root', () {
-      final decoded = Args.fromJson({'args': <Object?>[]});
+      final decoded = Args.fromJson(_wire('{"args":[]}'));
       expect(decoded.stdin, isNull);
       expect(decoded.inFolder, RelativePath.root);
     });
 
-    test('refuses an unknown key, naming it', () {
+    test('refuses an unknown key without repeating it', () {
       expect(
-        () => Args.fromJson({'args': <Object?>[], 'stdn': 'x'}),
-        _refusedNaming('stdn'),
+        () => Args.fromJson(_wire('{"args":[],"stdn":"x"}')),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('1 more'), isNot(contains('stdn'))),
+          ),
+        ),
       );
     });
 
     test('refuses an inFolder not in normal form, naming it', () {
       for (final raw in ['/a', 'a/./b', 'a/']) {
         expect(
-          () => Args.fromJson({'args': <Object?>[], 'inFolder': raw}),
-          _refusedNaming('inFolder'),
+          () => Args.fromJson(_wire('{"args":[],"inFolder":"$raw"}')),
+          _refusedAt('inFolder', sent: raw),
           reason: raw,
         );
       }
@@ -109,12 +134,10 @@ void main() {
 
     test('refuses a non-string argument or a non-object', () {
       expect(
-        () => Args.fromJson({
-          'args': ['a', 3],
-        }),
+        () => Args.fromJson(_wire('{"args":["a",3]}')),
         _refusedNaming('args'),
       );
-      expect(() => Args.fromJson(['status']), throwsFormatException);
+      expect(() => Args.fromJson(_wire('["status"]')), _refusedAt(''));
     });
   });
 
@@ -159,57 +182,92 @@ void main() {
       );
     });
 
+    test('refuses null, or anything not an object, as not an object', () {
+      for (final text in ['null', '"exited"', '[]', '0']) {
+        expect(
+          () => ExecResult.fromJson(_wire(text)),
+          _refusedNaming('not an object'),
+          reason: text,
+        );
+      }
+    });
+
     test('refuses an unknown kind, naming the field', () {
       expect(
-        () => ExecResult.fromJson({
-          'kind': 'crashed',
-          'stdout': '',
-          'stderr': '',
-        }),
-        _refusedNaming('kind'),
+        () => ExecResult.fromJson(
+          _wire('{"kind":"crashed","stdout":"","stderr":""}'),
+        ),
+        _refusedAt('kind', sent: 'crashed'),
       );
     });
 
-    test("refuses a key its case doesn't read, naming it", () {
-      expect(
-        () => ExecResult.fromJson({
-          'kind': 'exited',
-          'exitCode': 0,
-          'why': 'x',
-          'stdout': '',
-          'stderr': '',
-        }),
-        _refusedNaming('why'),
-      );
-      expect(
-        () => ExecResult.fromJson({
-          'kind': 'killed',
-          'why': 'x',
-          'exitCode': 0,
-          'stdout': '',
-          'stderr': '',
-        }),
-        _refusedNaming('exitCode'),
-      );
+    test("refuses a key its case doesn't read", () {
+      for (final text in [
+        '{"kind":"exited","exitCode":0,"why":"x","stdout":"","stderr":""}',
+        '{"kind":"killed","why":"x","exitCode":0,"stdout":"","stderr":""}',
+      ]) {
+        expect(
+          () => ExecResult.fromJson(_wire(text)),
+          _refusedNaming('1 more'),
+          reason: text,
+        );
+      }
     });
 
     test('refuses a missing field or a non-integer exit code', () {
       expect(
-        () => ExecResult.fromJson({
-          'kind': 'exited',
-          'exitCode': 0,
-          'stdout': '',
-        }),
-        _refusedNaming('stderr'),
+        () => ExecResult.fromJson(
+          _wire('{"kind":"exited","exitCode":0,"stdout":""}'),
+        ),
+        _refusedAt('stderr'),
       );
       expect(
-        () => ExecResult.fromJson({
-          'kind': 'exited',
-          'exitCode': 1.5,
-          'stdout': '',
-          'stderr': '',
-        }),
-        _refusedNaming('exitCode'),
+        () => ExecResult.fromJson(
+          _wire('{"kind":"exited","exitCode":1.5,"stdout":"","stderr":""}'),
+        ),
+        _refusedAt('exitCode'),
+      );
+    });
+  });
+
+  group('ExecResult as an Outcome output', () {
+    Outcome<ExecResult> read(String text) =>
+        Outcome.fromJson(_wire(text), ExecResult.fromJson);
+
+    test('round-trips a Ran', () {
+      const ran = Ran<ExecResult>(Exited(0, stdout: 'ok', stderr: ''));
+      final back = Outcome.fromJson(
+        _overTheWire(ran.toJson((r) => r.toJson())),
+        ExecResult.fromJson,
+      );
+      expect(
+        back,
+        isA<Ran<ExecResult>>().having(
+          (r) => r.output,
+          'output',
+          isA<Exited>().having((e) => e.stdout, 'stdout', 'ok'),
+        ),
+      );
+    });
+
+    test('names the whole path of a refusal inside the output', () {
+      expect(
+        () => read('{"kind":"ran","output":{"kind":"crashed"}}'),
+        _refusedAt('output.kind', sent: 'crashed'),
+      );
+    });
+
+    test('refuses a StoppedPartway whose done is null, at done', () {
+      expect(
+        () => read('{"kind":"stoppedPartway","why":"x","done":null}'),
+        _refusedAt('done'),
+      );
+    });
+
+    test('reads a StoppedPartway with no done as unknown', () {
+      expect(
+        read('{"kind":"stoppedPartway","why":"x"}'),
+        isA<StoppedPartway<ExecResult>>().having((s) => s.done, 'done', null),
       );
     });
   });

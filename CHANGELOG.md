@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- **Breaking:** on `checked_json` ^0.6.0 and `is_outcome_vocabulary`
+  ^0.3.0 (and `is_relative_path_vocabulary` ^0.2.1).
+- **Breaking:** `ProgramName.fromJson`, `Args.fromJson` and
+  `ExecResult.fromJson` take a `JsonValue`, so `ExecResult.fromJson` is
+  `Outcome.fromJson`'s output decoder as it stands, and a refusal names the
+  whole path it was reached by (`output.kind`). Wrap a plain decoded value
+  with `JsonValue.parse`.
+- **Breaking:** every refusal is a `JsonFieldException` that names what was
+  wanted and never repeats the value refused. A value that is not an object,
+  `JsonNull` included, is refused as not an object; a key a decoder doesn't
+  read is counted, not named.
+
 ## 0.3.0
 
 - **Breaking:** on `is_outcome_vocabulary` ^0.2.0, so the `Outcome` that
