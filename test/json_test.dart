@@ -36,14 +36,30 @@ void main() {
       expect(ProgramName.fromJson(_overTheWire(name.toJson())), name);
     });
 
-    test('refuses a name that breaks the rule, or a non-string', () {
-      for (final text in ['"git status"', '"/bin/sh"', '3', 'null']) {
+    test('refuses a name that breaks the rule, or a non-string, '
+        'without repeating it', () {
+      for (final (text, sent) in [
+        ('"git status"', 'git status'),
+        ('"/bin/sh"', '/bin/sh'),
+        ('"secret-token x"', 'secret-token'),
+        ('3', '3'),
+      ]) {
         expect(
           () => ProgramName.fromJson(_wire(text)),
-          _refusedNaming('a program name'),
+          throwsA(
+            isA<JsonFieldException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('a program name'), isNot(contains(sent))),
+            ),
+          ),
           reason: text,
         );
       }
+      expect(
+        () => ProgramName.fromJson(_wire('null')),
+        _refusedNaming('a program name'),
+      );
     });
 
     test('refuses a path, a dot name or a NUL: a program is named', () {

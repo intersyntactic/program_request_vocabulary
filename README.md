@@ -18,9 +18,12 @@ Starting programs by name.
   reports each `Printed` line as the program prints it.
 
 `ProgramName`, `Args` and `ExecResult` each carry themselves as JSON with
-`toJson` and `fromJson`. A `fromJson` refuses a key it doesn't read, so a
-misspelt field is a `FormatException` naming it, not a field silently
-missing. `Printed` and `ProgramRequest` have no JSON.
+`toJson` and `fromJson`, which takes a checked_json `JsonValue`, so
+`ExecResult.fromJson` is `Outcome.fromJson`'s output decoder as it stands.
+A refusal is a `JsonFieldException` naming the path and what was wanted,
+never the value refused. A key a `fromJson` doesn't read is refused and
+counted, so a misspelt field is an error, not a field silently missing.
+`Printed` and `ProgramRequest` have no JSON.
 
 It holds types and does nothing, and depends only on `dart:core`,
 `checked_json` and other vocabularies.
