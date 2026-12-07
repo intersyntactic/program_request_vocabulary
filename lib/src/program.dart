@@ -26,13 +26,10 @@ final class ProgramName {
   /// The name as a JSON string.
   String toJson() => value;
 
-  /// [json] as a program's name, or a [FormatException] when it is not a
-  /// string or breaks [parse]'s rule.
-  factory ProgramName.fromJson(Object? json) => switch (json) {
-    final String raw =>
-      parse(raw) ?? (throw FormatException('not a program name: $raw')),
-    _ => throw FormatException('a program name is a string, not $json'),
-  };
+  /// [json] as a program's name, or a [JsonFieldException] at its path
+  /// when it is not a string or breaks [parse]'s rule.
+  factory ProgramName.fromJson(JsonValue json) =>
+      json.asParsed(parse, 'a program name');
 
   @override
   bool operator ==(Object other) =>
@@ -66,8 +63,8 @@ final class Args {
 
   /// [json] as what a program is given; a missing `inFolder` is the root.
   /// A key it doesn't read, or an `inFolder` not already in normal form,
-  /// is a [JsonFieldException].
-  factory Args.fromJson(Object? json) => _object(json, 'args').strictly(
+  /// is a [JsonFieldException], as is a value that is not an object.
+  factory Args.fromJson(JsonValue json) => json.asObject().strictly(
     (r) => Args(
       r.strings('args'),
       stdin: r.stringOrNull('stdin'),
@@ -127,31 +124,26 @@ sealed class ExecResult {
   };
 
   /// [json] as a result; a `kind` it doesn't know, or a key that case
-  /// doesn't read, is a [JsonFieldException].
-  factory ExecResult.fromJson(Object? json) =>
-      _object(json, 'an exec result').strictly(
-        (r) => switch (r.oneOf('kind', _ExecResultKind.values, (k) => k.name)) {
-          _ExecResultKind.exited => Exited(
-            r.integer('exitCode'),
-            stdout: r.string('stdout'),
-            stderr: r.string('stderr'),
-          ),
-          _ExecResultKind.killed => Killed(
-            r.string('why'),
-            stdout: r.string('stdout'),
-            stderr: r.string('stderr'),
-          ),
-        },
-      );
+  /// doesn't read, is a [JsonFieldException], as is a value that is not an
+  /// object, [JsonNull] included.
+  factory ExecResult.fromJson(JsonValue json) => json.asObject().strictly(
+    (r) => switch (r.oneOf('kind', _ExecResultKind.values, (k) => k.name)) {
+      _ExecResultKind.exited => Exited(
+        r.integer('exitCode'),
+        stdout: r.string('stdout'),
+        stderr: r.string('stderr'),
+      ),
+      _ExecResultKind.killed => Killed(
+        r.string('why'),
+        stdout: r.string('stdout'),
+        stderr: r.string('stderr'),
+      ),
+    },
+  );
 }
 
 /// Which case an [ExecResult]'s JSON holds; its name is the `kind`.
 enum _ExecResultKind { exited, killed }
-
-/// [json] as a JSON object, or a [FormatException] saying it should have
-/// been [what].
-JsonObject _object(Object? json, String what) =>
-    JsonObject.parse(json) ?? (throw FormatException('not $what: $json'));
 
 /// It ended by itself, with [exitCode].
 final class Exited extends ExecResult {
