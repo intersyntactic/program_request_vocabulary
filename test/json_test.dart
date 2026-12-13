@@ -41,6 +41,8 @@ void main() {
       for (final (text, sent) in [
         ('"git status"', 'git status'),
         ('"/bin/sh"', '/bin/sh'),
+        (r'"..\\x.exe"', r'..\x.exe'),
+        ('"C:x"', 'C:x'),
         ('"secret-token x"', 'secret-token'),
         ('3', '3'),
       ]) {

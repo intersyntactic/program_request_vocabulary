@@ -9,8 +9,8 @@ final class ProgramName {
 
   /// [raw] as a program's name, or null when it is blank, holds
   /// whitespace (`git status` is `git` with an argument) or a NUL, holds a
-  /// `/`, `\` or `:` (`/bin/sh`, `..\x.exe` and `C:x` are paths, which an
-  /// executor runs as that file), or is `.` or `..`.
+  /// `/`, `\` or `:` (`/bin/sh`, and on Windows `..\x.exe` and `C:x`, are
+  /// paths, which an executor runs as that file), or is `.` or `..`.
   static ProgramName? parse(String raw) =>
       raw.isEmpty ||
           raw == '.' ||
