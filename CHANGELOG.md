@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- On `is_outcome_vocabulary` ^0.4.0, so the `Outcome` that
+  `RunsPrograms.runProgram` returns may carry a `whatWouldFixIt` on
+  `NothingRan` and `StoppedPartway`. Code that implements or calls
+  `RunsPrograms` compiles unchanged.
+
 ## 0.4.0
 
 - **Breaking:** on `checked_json` ^0.6.0 and `is_outcome_vocabulary`
