@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.5.0
+## 0.4.1
 
-- **Breaking:** on `is_outcome_vocabulary` ^0.4.0, so the `Outcome` that
-  `RunsPrograms.runProgram` returns is 0.4.0's: `NothingRan` and
-  `StoppedPartway` may carry a `whatWouldFixIt`. Nothing else changes.
+- On `is_outcome_vocabulary` ^0.4.0, so the `Outcome` that
+  `RunsPrograms.runProgram` returns may carry a `whatWouldFixIt` on
+  `NothingRan` and `StoppedPartway`. Code that implements or calls
+  `RunsPrograms` compiles unchanged.
 
 ## 0.4.0
 
