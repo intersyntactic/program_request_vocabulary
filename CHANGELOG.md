@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- `ProgramName.parse` also refuses a name holding `\` or `:`, so a Windows
+  path (`..\x.exe`, `C:x`, `\\server\share\x.exe`) is never taken for a
+  name. No real program name holds either character.
+
 ## 0.4.1
 
 - On `is_outcome_vocabulary` ^0.4.0, so the `Outcome` that

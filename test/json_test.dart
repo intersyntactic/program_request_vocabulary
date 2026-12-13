@@ -62,12 +62,18 @@ void main() {
       );
     });
 
-    test('refuses a path, a dot name or a NUL: a program is named', () {
+    test('refuses a POSIX or Windows path, a dot name or a NUL: a program is named', () {
       for (final raw in [
         '/bin/sh',
         '../../x',
         './gradlew',
         'bin/git',
+        r'..\x.exe',
+        r'bin\git',
+        r'\\server\share\x.exe',
+        'C:x',
+        r'C:\Windows\cmd.exe',
+        'git:stream',
         '.',
         '..',
         'git\u0000',
