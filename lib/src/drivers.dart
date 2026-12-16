@@ -7,7 +7,7 @@ import 'program.dart';
 /// [Printed] to [report] as it prints it. How long it may run, and when it
 /// is killed, is the driver's.
 abstract interface class RunsPrograms {
-  Future<Outcome<ExecResult>> runProgram(
+  Future<Outcome<RunResult>> runProgram(
     ProgramName program,
     Args args, {
     required void Function(Printed printed) report,
