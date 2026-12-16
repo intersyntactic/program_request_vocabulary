@@ -7,8 +7,9 @@
 - **Breaking:** `RunResult.toJson` throws a `JsonFieldException` at
   `stdout`, `stderr` or `why` when that text holds a lone surrogate or a
   noncharacter, and `Args.toJson` does the same at an argument or `stdin`.
-  A program can print a noncharacter, so a driver writing its result must
-  catch the throw or replace such text first.
+  A program can print a noncharacter, so the driver building its result
+  replaces each such character in its output with U+FFFD first; arguments
+  and `stdin` are a request, and are refused.
 - Encoded keys come out sorted: `Exited` writes
   `{"exitCode":…,"kind":"exited","stderr":…,"stdout":…}`.
 

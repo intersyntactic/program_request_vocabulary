@@ -116,8 +116,9 @@ sealed class RunResult {
   /// Throws a [JsonFieldException] at `stdout`, `stderr` or `why` when that
   /// text holds a lone surrogate or a noncharacter (U+FDD0 to U+FDEF,
   /// U+xFFFE, U+xFFFF), since JSON may not carry one. A program can print a
-  /// noncharacter, and by then it has run, so a driver that writes this
-  /// result must catch the throw or replace such text before building it.
+  /// noncharacter, and by then it has run, so the driver that builds this
+  /// result replaces each such character with U+FFFD first, in every
+  /// [Printed] it reports too. This type never changes text itself.
   JsonObject toJson() => switch (this) {
     Exited(:final exitCode) => .of({
       'kind': _RunResultKind.exited.name,
