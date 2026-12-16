@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0
+
+- **Breaking:** on `checked_json` ^0.7.1 and `is_outcome_vocabulary`
+  ^0.5.0.
+- **Breaking:** `RunResult.toJson` throws a `JsonFieldException` at
+  `stdout`, `stderr` or `why` when that text holds a lone surrogate or a
+  noncharacter, and `Args.toJson` does the same at an argument or `stdin`.
+  A program can print a noncharacter, so a driver writing its result must
+  catch the throw or replace such text first.
+- Encoded keys come out sorted: `Exited` writes
+  `{"exitCode":…,"kind":"exited","stderr":…,"stdout":…}`.
+
 ## 0.5.0
 
 - **Breaking:** `ExecResult` is renamed `RunResult`, the output of running a
