@@ -165,7 +165,7 @@ void main() {
     });
   });
 
-  group('ExecResult', () {
+  group('RunResult', () {
     test('writes the same bytes as 0.1.0', () {
       expect(
         jsonEncode(const Exited(0, stdout: 'out\n', stderr: 'err\n').toJson()),
@@ -180,7 +180,7 @@ void main() {
     });
 
     test('round-trips Exited', () {
-      final decoded = ExecResult.fromJson(
+      final decoded = RunResult.fromJson(
         _overTheWire(const Exited(1, stdout: 'out', stderr: 'no').toJson()),
       );
       expect(
@@ -193,7 +193,7 @@ void main() {
     });
 
     test('round-trips Killed', () {
-      final decoded = ExecResult.fromJson(
+      final decoded = RunResult.fromJson(
         _overTheWire(
           const Killed('timed out', stdout: '', stderr: 'err').toJson(),
         ),
@@ -209,7 +209,7 @@ void main() {
     test('refuses null, or anything not an object, as not an object', () {
       for (final text in ['null', '"exited"', '[]', '0']) {
         expect(
-          () => ExecResult.fromJson(_wire(text)),
+          () => RunResult.fromJson(_wire(text)),
           _refusedNaming('not an object'),
           reason: text,
         );
@@ -218,7 +218,7 @@ void main() {
 
     test('refuses an unknown kind, naming the field', () {
       expect(
-        () => ExecResult.fromJson(
+        () => RunResult.fromJson(
           _wire('{"kind":"crashed","stdout":"","stderr":""}'),
         ),
         _refusedAt('kind', sent: 'crashed'),
@@ -231,7 +231,7 @@ void main() {
         '{"kind":"killed","why":"x","exitCode":0,"stdout":"","stderr":""}',
       ]) {
         expect(
-          () => ExecResult.fromJson(_wire(text)),
+          () => RunResult.fromJson(_wire(text)),
           _refusedNaming('1 more'),
           reason: text,
         );
@@ -240,13 +240,13 @@ void main() {
 
     test('refuses a missing field or a non-integer exit code', () {
       expect(
-        () => ExecResult.fromJson(
+        () => RunResult.fromJson(
           _wire('{"kind":"exited","exitCode":0,"stdout":""}'),
         ),
         _refusedAt('stderr'),
       );
       expect(
-        () => ExecResult.fromJson(
+        () => RunResult.fromJson(
           _wire('{"kind":"exited","exitCode":1.5,"stdout":"","stderr":""}'),
         ),
         _refusedAt('exitCode'),
@@ -254,19 +254,19 @@ void main() {
     });
   });
 
-  group('ExecResult as an Outcome output', () {
-    Outcome<ExecResult> read(String text) =>
-        Outcome.fromJson(_wire(text), ExecResult.fromJson);
+  group('RunResult as an Outcome output', () {
+    Outcome<RunResult> read(String text) =>
+        Outcome.fromJson(_wire(text), RunResult.fromJson);
 
     test('round-trips a Ran', () {
-      const ran = Ran<ExecResult>(Exited(0, stdout: 'ok', stderr: ''));
+      const ran = Ran<RunResult>(Exited(0, stdout: 'ok', stderr: ''));
       final back = Outcome.fromJson(
         _overTheWire(ran.toJson((r) => r.toJson())),
-        ExecResult.fromJson,
+        RunResult.fromJson,
       );
       expect(
         back,
-        isA<Ran<ExecResult>>().having(
+        isA<Ran<RunResult>>().having(
           (r) => r.output,
           'output',
           isA<Exited>().having((e) => e.stdout, 'stdout', 'ok'),
@@ -291,7 +291,7 @@ void main() {
     test('reads a StoppedPartway with no done as unknown', () {
       expect(
         read('{"kind":"stoppedPartway","why":"x"}'),
-        isA<StoppedPartway<ExecResult>>().having((s) => s.done, 'done', null),
+        isA<StoppedPartway<RunResult>>().having((s) => s.done, 'done', null),
       );
     });
   });

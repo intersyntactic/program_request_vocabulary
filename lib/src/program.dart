@@ -103,8 +103,8 @@ final class ListInstalledProgramsRequest extends ProgramRequest {
 ///
 /// One that never started is [NothingRan], with its own reason, so there is
 /// no such case here.
-sealed class ExecResult {
-  const ExecResult({required this.stdout, required this.stderr});
+sealed class RunResult {
+  const RunResult({required this.stdout, required this.stderr});
 
   final String stdout;
   final String stderr;
@@ -112,13 +112,13 @@ sealed class ExecResult {
   /// A `kind` of `exited` or `killed`, then the case's fields.
   JsonObject toJson() => switch (this) {
     Exited(:final exitCode) => .of({
-      'kind': _ExecResultKind.exited.name,
+      'kind': _RunResultKind.exited.name,
       'exitCode': exitCode,
       'stdout': stdout,
       'stderr': stderr,
     }),
     Killed(:final why) => .of({
-      'kind': _ExecResultKind.killed.name,
+      'kind': _RunResultKind.killed.name,
       'why': why,
       'stdout': stdout,
       'stderr': stderr,
@@ -128,14 +128,14 @@ sealed class ExecResult {
   /// [json] as a result; a `kind` it doesn't know, or a key that case
   /// doesn't read, is a [JsonFieldException], as is a value that is not an
   /// object, [JsonNull] included.
-  factory ExecResult.fromJson(JsonValue json) => json.asObject().strictly(
-    (r) => switch (r.oneOf('kind', _ExecResultKind.values, (k) => k.name)) {
-      _ExecResultKind.exited => Exited(
+  factory RunResult.fromJson(JsonValue json) => json.asObject().strictly(
+    (r) => switch (r.oneOf('kind', _RunResultKind.values, (k) => k.name)) {
+      _RunResultKind.exited => Exited(
         r.integer('exitCode'),
         stdout: r.string('stdout'),
         stderr: r.string('stderr'),
       ),
-      _ExecResultKind.killed => Killed(
+      _RunResultKind.killed => Killed(
         r.string('why'),
         stdout: r.string('stdout'),
         stderr: r.string('stderr'),
@@ -144,11 +144,11 @@ sealed class ExecResult {
   );
 }
 
-/// Which case an [ExecResult]'s JSON holds; its name is the `kind`.
-enum _ExecResultKind { exited, killed }
+/// Which case an [RunResult]'s JSON holds; its name is the `kind`.
+enum _RunResultKind { exited, killed }
 
 /// It ended by itself, with [exitCode].
-final class Exited extends ExecResult {
+final class Exited extends RunResult {
   const Exited(this.exitCode, {required super.stdout, required super.stderr});
 
   final int exitCode;
@@ -156,7 +156,7 @@ final class Exited extends ExecResult {
 
 /// The driver killed it, because [why], such as `timed out after 600s`; it
 /// has no exit code.
-final class Killed extends ExecResult {
+final class Killed extends RunResult {
   const Killed(this.why, {required super.stdout, required super.stderr});
 
   final String why;

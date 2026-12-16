@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- **Breaking:** `ExecResult` is renamed `RunResult`, the output of running a
+  program. `Exited` and `Killed` are unchanged, and so is the JSON: `kind`
+  is still `exited` or `killed`.
+
 ## 0.4.2
 
 - `ProgramName.parse` also refuses a name holding `\` or `:`, so a Windows
