@@ -9,6 +9,7 @@
 - **Breaking:** `Args` keeps an unmodifiable copy of its arguments.
 - **Breaking:** `ProgramName.parse` returns null for a name holding a lone
   surrogate or a noncharacter.
+- On `checked_json` ^0.7.5, which exports `isInterchangeText`.
 - The JSON is unchanged, and `fromJson` accepts what it did before.
 
 ## 0.6.0
