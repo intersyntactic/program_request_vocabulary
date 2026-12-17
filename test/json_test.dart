@@ -93,16 +93,27 @@ void main() {
   });
 
   group('Args', () {
-    test('writes the same bytes as 0.1.0', () {
+    test('writes its keys in sorted order', () {
       expect(
         jsonEncode(const Args(['status']).toJson()),
-        '{"args":["status"],"stdin":null,"inFolder":""}',
+        '{"args":["status"],"inFolder":"","stdin":null}',
       );
       expect(
         jsonEncode(
           Args(['a'], stdin: 'x', inFolder: RelativePath('sub')).toJson(),
         ),
-        '{"args":["a"],"stdin":"x","inFolder":"sub"}',
+        '{"args":["a"],"inFolder":"sub","stdin":"x"}',
+      );
+    });
+
+    test('refuses to write a noncharacter in stdin or an argument', () {
+      expect(
+        () => const Args(['x'], stdin: 'a﷐b').toJson(),
+        _refusedAt('stdin', sent: 'a﷐b'),
+      );
+      expect(
+        () => const Args(['a￿b']).toJson(),
+        throwsA(isA<JsonFieldException>()),
       );
     });
 
@@ -166,17 +177,28 @@ void main() {
   });
 
   group('RunResult', () {
-    test('writes the same bytes as 0.1.0', () {
+    test('writes its keys in sorted order', () {
       expect(
         jsonEncode(const Exited(0, stdout: 'out\n', stderr: 'err\n').toJson()),
-        '{"kind":"exited","exitCode":0,"stdout":"out\\n","stderr":"err\\n"}',
+        '{"exitCode":0,"kind":"exited","stderr":"err\\n","stdout":"out\\n"}',
       );
       expect(
         jsonEncode(
           const Killed('timed out after 5s', stdout: '', stderr: '').toJson(),
         ),
-        '{"kind":"killed","why":"timed out after 5s","stdout":"","stderr":""}',
+        '{"kind":"killed","stderr":"","stdout":"","why":"timed out after 5s"}',
       );
+    });
+
+    test('refuses to write text JSON may not carry, at its field', () {
+      for (final (field, text, result) in [
+        ('stdout', 'a﷐b', const Exited(0, stdout: 'a﷐b', stderr: '')),
+        ('stderr', 'a￾b', const Exited(1, stdout: '', stderr: 'a￾b')),
+        ('stdout', 'a\uD800b', const Exited(0, stdout: 'a\uD800b', stderr: '')),
+        ('why', 'a﷯b', const Killed('a﷯b', stdout: '', stderr: '')),
+      ]) {
+        expect(result.toJson, _refusedAt(field, sent: text), reason: field);
+      }
     });
 
     test('round-trips Exited', () {

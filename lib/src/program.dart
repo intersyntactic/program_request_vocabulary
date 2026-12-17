@@ -31,7 +31,7 @@ final class ProgramName {
   /// [json] as a program's name, or a [JsonFieldException] at its path
   /// when it is not a string or breaks [parse]'s rule.
   factory ProgramName.fromJson(JsonValue json) =>
-      json.asParsed(parse, 'a program name');
+      json.asParsed(parse, const WantedPhrase('a program name'));
 
   @override
   bool operator ==(Object other) =>
@@ -59,7 +59,9 @@ final class Args {
   /// leave that root is the operator's choice, enforced by the driver.
   final RelativePath inFolder;
 
-  /// `stdin` is written even when null.
+  /// `stdin` is written even when null. An argument or `stdin` holding a
+  /// lone surrogate or a noncharacter (U+FDD0 to U+FDEF, U+xFFFE, U+xFFFF)
+  /// is a [JsonFieldException] at its path, since JSON may not carry one.
   JsonObject toJson() =>
       .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.toJson()});
 
@@ -74,7 +76,7 @@ final class Args {
           r.parsedOrNull(
             'inFolder',
             RelativePath.parse,
-            'a normalised relative path',
+            const WantedPhrase('a normalised relative path'),
           ) ??
           RelativePath.root,
     ),
@@ -110,6 +112,13 @@ sealed class RunResult {
   final String stderr;
 
   /// A `kind` of `exited` or `killed`, then the case's fields.
+  ///
+  /// Throws a [JsonFieldException] at `stdout`, `stderr` or `why` when that
+  /// text holds a lone surrogate or a noncharacter (U+FDD0 to U+FDEF,
+  /// U+xFFFE, U+xFFFF), since JSON may not carry one. A program can print a
+  /// noncharacter, and by then it has run, so the driver that builds this
+  /// result replaces each such character with U+FFFD first, in every
+  /// [Printed] it reports too. This type never changes text itself.
   JsonObject toJson() => switch (this) {
     Exited(:final exitCode) => .of({
       'kind': _RunResultKind.exited.name,
