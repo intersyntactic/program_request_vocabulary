@@ -28,6 +28,16 @@ JsonValue _wire(String text) => JsonValue.decode(text);
 /// [value] through JSON text and back, as it would cross a wire.
 JsonValue _overTheWire(Object? value) => _wire(jsonEncode(value));
 
+/// Text JSON may not carry: lone surrogates, then noncharacters.
+const _notInterchange = [
+  '\uD800',
+  '\uDC00',
+  '\uFDD0',
+  '\uFFFE',
+  '\uFFFF',
+  '\u{1FFFE}',
+];
+
 void main() {
   group('ProgramName', () {
     test('is a JSON string and round-trips', () {
@@ -85,6 +95,16 @@ void main() {
       }
     });
 
+    test('refuses a lone surrogate or noncharacter', () {
+      for (final refused in _notInterchange) {
+        expect(
+          ProgramName.parse('git$refused'),
+          isNull,
+          reason: refused.codeUnits.toString(),
+        );
+      }
+    });
+
     test('accepts names with dots and dashes inside', () {
       for (final raw in ['python3.12', 'git-lfs', '.hidden', 'a..b']) {
         expect(ProgramName.parse(raw)?.value, raw);
@@ -95,31 +115,52 @@ void main() {
   group('Args', () {
     test('writes its keys in sorted order', () {
       expect(
-        jsonEncode(const Args(['status']).toJson()),
+        jsonEncode(Args.parse(['status'])!.toJson()),
         '{"args":["status"],"inFolder":"","stdin":null}',
       );
       expect(
         jsonEncode(
-          Args(['a'], stdin: 'x', inFolder: RelativePath('sub')).toJson(),
+          Args.parse(
+            ['a'],
+            stdin: 'x',
+            inFolder: RelativePath('sub'),
+          )!.toJson(),
         ),
         '{"args":["a"],"inFolder":"sub","stdin":"x"}',
       );
     });
 
-    test('refuses to write a noncharacter in stdin or an argument', () {
-      expect(
-        () => const Args(['x'], stdin: 'a﷐b').toJson(),
-        _refusedAt('stdin', sent: 'a﷐b'),
-      );
-      expect(
-        () => const Args(['a￿b']).toJson(),
-        throwsA(isA<JsonFieldException>()),
-      );
+    test('refuses a lone surrogate or noncharacter in an argument, stdin or '
+        'the folder', () {
+      for (final refused in _notInterchange) {
+        final text = 'a${refused}b';
+        final why = refused.codeUnits.toString();
+        expect(Args.parse(['x', text]), isNull, reason: why);
+        expect(Args.parse([], stdin: text), isNull, reason: why);
+        if (RelativePath.parse(text) case final folder?) {
+          expect(Args.parse([], inFolder: folder), isNull, reason: why);
+        }
+      }
+    });
+
+    test('accepts a surrogate pair and a replacement character', () {
+      final args = Args.parse(['\u{1F600}'], stdin: '\uFFFD')!;
+      final decoded = Args.fromJson(_overTheWire(args.toJson()));
+      expect(decoded.args, ['\u{1F600}']);
+      expect(decoded.stdin, '\uFFFD');
+    });
+
+    test('keeps its own unmodifiable copy of the arguments', () {
+      final given = ['status'];
+      final args = Args.parse(given)!;
+      given.add('\uFFFE');
+      expect(args.args, ['status']);
+      expect(() => args.args.add('x'), throwsUnsupportedError);
     });
 
     test('round-trips, with defaults', () {
       final decoded = Args.fromJson(
-        _overTheWire(const Args(['status']).toJson()),
+        _overTheWire(Args.parse(['status'])!.toJson()),
       );
       expect(decoded.args, ['status']);
       expect(decoded.stdin, isNull);
@@ -127,11 +168,11 @@ void main() {
     });
 
     test('round-trips with stdin and inFolder set', () {
-      final args = Args(
+      final args = Args.parse(
         ['a', 'b'],
         stdin: 'input',
         inFolder: RelativePath('sub'),
-      );
+      )!;
       final decoded = Args.fromJson(_overTheWire(args.toJson()));
       expect(decoded.args, args.args);
       expect(decoded.stdin, args.stdin);

@@ -10,7 +10,8 @@ final class ProgramName {
   /// [raw] as a program's name, or null when it is blank, holds
   /// whitespace (`git status` is `git` with an argument) or a NUL, holds a
   /// `/`, `\` or `:` (`/bin/sh`, and on Windows `..\x.exe` and `C:x`, are
-  /// paths, which an executor runs as that file), or is `.` or `..`.
+  /// paths, which an executor runs as that file), is `.` or `..`, or holds
+  /// text JSON may not carry (see [isInterchangeText]).
   static ProgramName? parse(String raw) =>
       raw.isEmpty ||
           raw == '.' ||
@@ -19,7 +20,8 @@ final class ProgramName {
           raw.contains(r'\') ||
           raw.contains(':') ||
           raw.contains('\u0000') ||
-          raw.contains(RegExp(r'\s'))
+          raw.contains(RegExp(r'\s')) ||
+          !isInterchangeText(raw)
       ? null
       : ProgramName._(raw);
 
@@ -45,10 +47,24 @@ final class ProgramName {
 }
 
 /// What a started program is given. How long it may run, and when it is
-/// killed, is the driver's to decide.
+/// killed, is the driver's to decide. It holds only text JSON may carry, so
+/// what a program is given can always be written down.
 final class Args {
-  const Args(this.args, {this.stdin, this.inFolder = RelativePath.root});
+  Args._(List<String> args, {required this.stdin, required this.inFolder})
+    : args = List.unmodifiable(args);
 
+  /// A copy of [args], with [stdin] and [inFolder], or null when any of them
+  /// holds a lone surrogate or a noncharacter (see [isInterchangeText]),
+  /// since JSON may not carry one.
+  static Args? parse(
+    List<String> args, {
+    String? stdin,
+    RelativePath inFolder = RelativePath.root,
+  }) => [...args, ?stdin, inFolder.value].every(isInterchangeText)
+      ? Args._(args, stdin: stdin, inFolder: inFolder)
+      : null;
+
+  /// Unmodifiable.
   final List<String> args;
 
   /// Written to the program's stdin, then closed. Null: stdin is closed at
@@ -59,9 +75,7 @@ final class Args {
   /// leave that root is the operator's choice, enforced by the driver.
   final RelativePath inFolder;
 
-  /// `stdin` is written even when null. An argument or `stdin` holding a
-  /// lone surrogate or a noncharacter (U+FDD0 to U+FDEF, U+xFFFE, U+xFFFF)
-  /// is a [JsonFieldException] at its path, since JSON may not carry one.
+  /// `stdin` is written even when null.
   JsonObject toJson() =>
       .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.toJson()});
 
@@ -69,7 +83,7 @@ final class Args {
   /// A key it doesn't read, or an `inFolder` not already in normal form,
   /// is a [JsonFieldException], as is a value that is not an object.
   factory Args.fromJson(JsonValue json) => json.asObject().strictly(
-    (r) => Args(
+    (r) => Args._(
       r.strings('args'),
       stdin: r.stringOrNull('stdin'),
       inFolder:
