@@ -112,6 +112,75 @@ void main() {
     });
   });
 
+  group("a run's program file", () {
+    test(
+      'is an absolute, normalised path JSON can carry, and nothing else',
+      () {
+        for (final good in ['/usr/bin/git', '/opt/suits/r12/programs/ls']) {
+          expect(AbsoluteProgramPath.parse(good)?.value, good, reason: good);
+        }
+        for (final bad in [
+          'git',
+          'usr/bin/git',
+          '',
+          '/',
+          '/usr/bin/',
+          '/usr//bin/git',
+          '/usr/./bin/git',
+          '/usr/../bin/git',
+          '/usr/bin/gi\u0000t',
+          '/usr/bin/￾',
+          '/usr/bin/\uD800',
+          '/usr/bin/git\n',
+          '/usr/bin/g it',
+          '/usr/bin/\tgit',
+        ]) {
+          expect(AbsoluteProgramPath.parse(bad), isNull, reason: bad);
+          expect(ProgramsFolder.parse(bad), isNull, reason: bad);
+        }
+      },
+    );
+
+    test("is the folder and the program's name, and nothing else", () {
+      final folder = ProgramsFolder.parse('/opt/suits/r12/programs')!;
+      final ls = ProgramName.parse('ls')!;
+      final file = folder.fileFor(ls);
+      expect(file, AbsoluteProgramPath.parse('/opt/suits/r12/programs/ls'));
+      expect(file.isNamedFor(ls), isTrue);
+      expect(file.isNamedFor(ProgramName.parse('s')!), isFalse);
+      expect(
+        AbsoluteProgramPath.parse('/usr/bin/xgit')!
+            .isNamedFor(ProgramName.parse('git')!),
+        isFalse,
+      );
+    });
+
+    test('round-trips as a JSON string, and refuses without repeating', () {
+      final folder = ProgramsFolder.parse('/opt/programs')!;
+      final file = AbsoluteProgramPath.parse('/usr/bin/git')!;
+      expect(jsonEncode(folder.toJson()), '"/opt/programs"');
+      expect(ProgramsFolder.fromJson(_overTheWire(folder.toJson())), folder);
+      expect(AbsoluteProgramPath.fromJson(_overTheWire(file.toJson())), file);
+      expect(
+        () => AbsoluteProgramPath.fromJson(_wire('"secret/x"')),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('an absolute program path'),
+              isNot(contains('secret')),
+            ),
+          ),
+        ),
+      );
+      expect(
+        () => ProgramsFolder.fromJson(_wire('3')),
+        _refusedNaming('an absolute programs folder'),
+      );
+    });
+  });
+
   group('Args', () {
     test('writes its keys in sorted order', () {
       expect(
@@ -137,9 +206,7 @@ void main() {
         final why = refused.codeUnits.toString();
         expect(Args.parse(['x', text]), isNull, reason: why);
         expect(Args.parse([], stdin: text), isNull, reason: why);
-        if (RelativePath.parse(text) case final folder?) {
-          expect(Args.parse([], inFolder: folder), isNull, reason: why);
-        }
+        expect(RelativePath.parse(text), isNull, reason: why);
       }
     });
 

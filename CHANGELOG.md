@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1
+
+- `ProgramsFolder` and `AbsoluteProgramPath` move here from the flight
+  director's entries, so the take loop can announce a driver's programs
+  folder. Both are absolute, normalised paths JSON can carry, built by `parse`
+  (null for anything else) and read by `fromJson`; `ProgramsFolder.fileFor`
+  names a program's file in it.
+- On `is_relative_path_vocabulary` ^0.2.2, whose `RelativePath` refuses a
+  noncharacter itself, so `Args.parse` no longer checks `inFolder`. What
+  `Args` can hold is unchanged.
+
 ## 0.7.0
 
 - **Breaking:** `Args` is built with `Args.parse`, which returns null when an

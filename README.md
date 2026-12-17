@@ -6,9 +6,12 @@ Starting programs by name.
   never located, so the machine's driver decides which file that name runs.
   `ProgramName.parse` returns null for a path (anything holding `/`, `\` or
   `:`), a blank, `.`, `..`, whitespace, a NUL, or text JSON may not carry.
+- `ProgramsFolder` is the folder a program driver starts programs from, and
+  `AbsoluteProgramPath` the file a run starts: `folder.fileFor(name)`.
 - `Args` is what a started program is given: its arguments, optional stdin,
-  and the folder it runs in. `Args.parse` returns null when any of them holds
-  text JSON may not carry: a lone surrogate, or a noncharacter such as U+FFFE.
+  and the folder it runs in. `Args.parse` returns null when an argument or
+  stdin holds text JSON may not carry: a lone surrogate, or a noncharacter such
+  as U+FFFE. A `RelativePath` never holds any.
 - `ProgramRequest` is what the airlock asks the program driver to do: run a
   program (`RunProgramRequest`), or say which are installed
   (`ListInstalledProgramsRequest`).
