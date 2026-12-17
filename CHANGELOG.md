@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+- **Breaking:** `Args` is built with `Args.parse`, which returns null when an
+  argument, `stdin` or `inFolder` holds a lone surrogate or a noncharacter.
+  The public const constructor is gone: `const Args(['status'])` becomes
+  `Args.parse(['status'])!`. `Args.toJson` no longer throws for such text.
+- **Breaking:** `Args` keeps an unmodifiable copy of its arguments.
+- **Breaking:** `ProgramName.parse` returns null for a name holding a lone
+  surrogate or a noncharacter.
+- The JSON is unchanged, and `fromJson` accepts what it did before.
+
 ## 0.6.0
 
 - **Breaking:** on `checked_json` ^0.7.1 and `is_outcome_vocabulary`
