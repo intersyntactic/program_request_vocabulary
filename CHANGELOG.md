@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- On `is_relative_path_vocabulary` ^0.2.2, whose `RelativePath` refuses a
+  noncharacter itself, so `Args.parse` no longer checks `inFolder`. What
+  `Args` can hold is unchanged.
+
 ## 0.7.0
 
 - **Breaking:** `Args` is built with `Args.parse`, which returns null when an

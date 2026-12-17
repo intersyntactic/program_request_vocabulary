@@ -137,9 +137,7 @@ void main() {
         final why = refused.codeUnits.toString();
         expect(Args.parse(['x', text]), isNull, reason: why);
         expect(Args.parse([], stdin: text), isNull, reason: why);
-        if (RelativePath.parse(text) case final folder?) {
-          expect(Args.parse([], inFolder: folder), isNull, reason: why);
-        }
+        expect(RelativePath.parse(text), isNull, reason: why);
       }
     });
 

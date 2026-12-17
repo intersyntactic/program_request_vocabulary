@@ -53,14 +53,15 @@ final class Args {
   Args._(List<String> args, {required this.stdin, required this.inFolder})
     : args = List.unmodifiable(args);
 
-  /// A copy of [args], with [stdin] and [inFolder], or null when any of them
-  /// holds a lone surrogate or a noncharacter (see [isInterchangeText]),
-  /// since JSON may not carry one.
+  /// A copy of [args], with [stdin] and [inFolder], or null when an argument
+  /// or [stdin] holds a lone surrogate or a noncharacter (see
+  /// [isInterchangeText]), since JSON may not carry one. A [RelativePath]
+  /// never holds one.
   static Args? parse(
     List<String> args, {
     String? stdin,
     RelativePath inFolder = RelativePath.root,
-  }) => [...args, ?stdin, inFolder.value].every(isInterchangeText)
+  }) => [...args, ?stdin].every(isInterchangeText)
       ? Args._(args, stdin: stdin, inFolder: inFolder)
       : null;
 
