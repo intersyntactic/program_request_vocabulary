@@ -5,3 +5,4 @@ library;
 export 'src/drivers.dart';
 export 'src/printed.dart';
 export 'src/program.dart';
+export 'src/program_answers.dart' hide oneLineOfJson;

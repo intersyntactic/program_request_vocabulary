@@ -27,14 +27,17 @@ Iterable<StringLiteral> directiveUris(String source) sync* {
   }
 }
 
-/// A vocabulary may depend only on other vocabularies and `checked_json`.
+/// A vocabulary may depend only on other vocabularies, `checked_json`, and
+/// the leaf type packages `is_content_id` and `is_unicode_text`.
 bool _allowedPackage(String name) =>
-    name.endsWith('_vocabulary') || name == 'checked_json';
+    name.endsWith('_vocabulary') ||
+    const {'checked_json', 'is_content_id', 'is_unicode_text'}.contains(name);
 
 bool _allowed(String target) {
   final uri = Uri.parse(target);
   return switch (uri.scheme) {
-    'dart' => target == 'dart:core',
+    // Pure libraries only: a vocabulary reaches no file, process or socket.
+    'dart' => const {'dart:core', 'dart:convert'}.contains(target),
     'package' => _allowedPackage(uri.pathSegments.first),
     '' => !uri.isAbsolute && !uri.pathSegments.contains('..'),
     _ => false,
@@ -42,24 +45,27 @@ bool _allowed(String target) {
 }
 
 void main() {
-  test('the vocabulary imports only dart:core and other vocabularies', () {
-    final violations = <String>[];
-    for (final file in Directory(
-      'lib',
-    ).listSync(recursive: true).whereType<File>()) {
-      if (!file.path.endsWith('.dart')) continue;
-      for (final literal in directiveUris(file.readAsStringSync())) {
-        // Null when the URI is not one plain string, so cannot be checked.
-        final target = literal.stringValue;
-        if (target == null || !_allowed(target)) {
-          violations.add('${file.path}: ${target ?? literal.toSource()}');
+  test(
+    'the vocabulary imports only dart:core, vocabularies and leaf types',
+    () {
+      final violations = <String>[];
+      for (final file in Directory(
+        'lib',
+      ).listSync(recursive: true).whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        for (final literal in directiveUris(file.readAsStringSync())) {
+          // Null when the URI is not one plain string, so cannot be checked.
+          final target = literal.stringValue;
+          if (target == null || !_allowed(target)) {
+            violations.add('${file.path}: ${target ?? literal.toSource()}');
+          }
         }
       }
-    }
-    expect(
-      violations,
-      isEmpty,
-      reason: 'a vocabulary holds types and does nothing',
-    );
-  });
+      expect(
+        violations,
+        isEmpty,
+        reason: 'a vocabulary holds types and does nothing',
+      );
+    },
+  );
 }

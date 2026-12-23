@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.8.0
+
+- **Breaking:** `Args.stdin` is a `StdinSource`: `NoStdin`, `TextStdin`
+  (built by `parse`, null for text JSON may not carry) or
+  `FetchedFileStdin`, the file the web driver fetched, named by its sha256
+  as an `ObjectId`. No case is a path. Its JSON is an object with a `kind`.
+- `StdoutRoute`, the flight director's to set on its allow and never in
+  `Args`: `StdoutToOutcome` (as before), `StdoutToBuiltFile` (up to
+  `mostBytes`, kept as a file named by its sha256, only on exit 0) or
+  `StdoutToTextWindow` (one line answering a `TextWindow` of up to
+  `mostChars`). Caps are built with `upTo`, null below 1.
+- `RunTimeLimit`, a positive whole number of seconds, built with `of`.
+- **Breaking:** `RunsPrograms.runProgram` takes a required `route` and
+  `timeLimit` (null for the driver's default).
+- **Breaking:** `RunResult` has no `stdout` or `stderr`. `Exited` and
+  `Killed` carry `output`, an `Output` record of both streams, or null when
+  both were withheld: a run that sent stdout to a built file or a text
+  window and ended any other way. Such a run's raw text never reaches a
+  result.
+- New results: `BuiltFileSaved` (the sha256 and byte count, never the
+  bytes), `TextWindowRead` (a `TextWindow` counted in code points, and the
+  `ProgramRelease` that answered), neither with stderr, and
+  `ProgramRefused` (a
+  `RefusalIdentifier`, an optional line from 1, and the release, whose
+  version is at most 64 characters).
+  `TextWindowRead.readProgramLine` and `ProgramRefused.readProgramLine`
+  read a program's one-line answer, and `toProgramLine` writes it.
+- On `is_content_id` ^0.2.1.
+
 ## 0.7.1
 
 - `ProgramsFolder` and `AbsoluteProgramPath` move here from the flight
