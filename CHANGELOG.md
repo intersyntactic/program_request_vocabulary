@@ -9,12 +9,15 @@
 - `Args.stdoutGoesTo`, a `StdoutGoesTo`: `runResult` (as before),
   `builtFile` (kept as a file named by its sha256, only on exit 0) or
   `textWindow` (one line answering a `TextWindow`).
-- **Breaking:** `RunResult` has no `stdout` or `stderr`; each case carries
-  its own. `Exited.stdout` and `Killed.stdout` are null when the run's
-  stdout went elsewhere and was not kept.
+- **Breaking:** `RunResult` has no `stdout` or `stderr`. `Exited` and
+  `Killed` carry `output`, an `Output` record of both streams, or null when
+  both were withheld: a run that sent stdout to a built file or a text
+  window and ended any other way. Such a run's raw text never reaches a
+  result.
 - New results: `BuiltFileSaved` (the sha256 and byte count, never the
   bytes), `TextWindowRead` (a `TextWindow` counted in code points, and the
-  `ProgramRelease` that answered) and `ProgramRefused` (a
+  `ProgramRelease` that answered), neither with stderr, and
+  `ProgramRefused` (a
   `RefusalIdentifier`, an optional line from 1, and the release).
   `TextWindowRead.readProgramLine` and `ProgramRefused.readProgramLine`
   read a program's one-line answer, and `toProgramLine` writes it.

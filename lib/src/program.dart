@@ -125,9 +125,15 @@ final class FetchedFileStdin extends StdinSource {
 }
 
 /// Where a started program's stdout goes.
+///
+/// For [builtFile] and [textWindow], nothing the program prints on either
+/// stream reaches a [Printed] or a result as text: stdout becomes the file
+/// or the window, and stderr is read only as a [ProgramRefused]. Only
+/// shapes this vocabulary defines reach the outcome, so a program that
+/// crashes cannot echo its input there.
 enum StdoutGoesTo {
-  /// Into the [RunResult] as text, and into each [Printed] on
-  /// [Channel.stdout] as it prints it.
+  /// Into the [RunResult] as text, with stderr, and into each [Printed] as
+  /// it prints it.
   runResult,
 
   /// Into a new file in the built folder of the suit the run is in, which
@@ -136,15 +142,12 @@ enum StdoutGoesTo {
   /// the file is named by its sha256 and the result is [BuiltFileSaved].
   /// On any other end the driver deletes what it wrote, so no partial
   /// file, and nothing a refusing program prints, can become one; a
-  /// refusal is read from stderr as a [ProgramRefused]. Nothing
-  /// the program prints on stdout is reported as a [Printed], nor in the
-  /// result's text.
+  /// refusal is read from stderr as a [ProgramRefused].
   builtFile,
 
   /// Into the result as one [TextWindow], when the program exits with code
   /// 0 having printed exactly the line [TextWindowRead.toProgramLine]
-  /// writes: then the result is [TextWindowRead]. Nothing the program
-  /// prints on stdout is reported as a [Printed], nor kept as text.
+  /// writes: then the result is [TextWindowRead].
   textWindow,
 }
 
@@ -249,8 +252,8 @@ final class ListInstalledProgramsRequest extends ProgramRequest {
 sealed class RunResult {
   const RunResult();
 
-  /// A `kind`, then the case's fields. A null `stdout` is written as JSON
-  /// null; a [ProgramRefused] with no line has no `line`.
+  /// A `kind`, then the case's fields. Withheld output is a JSON null
+  /// `stdout` and `stderr`; a [ProgramRefused] with no line has no `line`.
   ///
   /// Throws a [JsonFieldException] at `stdout`, `stderr` or `why` when that
   /// text holds a lone surrogate or a noncharacter (U+FDD0 to U+FDEF,
@@ -259,29 +262,27 @@ sealed class RunResult {
   /// result replaces each such character with U+FFFD first, in every
   /// [Printed] it reports too. This type never changes text itself.
   JsonObject toJson() => switch (this) {
-    Exited(:final exitCode, :final stdout, :final stderr) => .of({
+    Exited(:final exitCode, :final output) => .of({
       'kind': _RunResultKind.exited.name,
       'exitCode': exitCode,
-      'stdout': stdout,
-      'stderr': stderr,
+      'stdout': output?.stdout,
+      'stderr': output?.stderr,
     }),
-    Killed(:final why, :final stdout, :final stderr) => .of({
+    Killed(:final why, :final output) => .of({
       'kind': _RunResultKind.killed.name,
       'why': why,
-      'stdout': stdout,
-      'stderr': stderr,
+      'stdout': output?.stdout,
+      'stderr': output?.stderr,
     }),
-    BuiltFileSaved(:final file, :final byteCount, :final stderr) => .of({
+    BuiltFileSaved(:final file, :final byteCount) => .of({
       'kind': _RunResultKind.builtFileSaved.name,
       'sha256': file.hex,
       'byteCount': byteCount,
-      'stderr': stderr,
     }),
-    TextWindowRead(:final window, :final release, :final stderr) => .of({
+    TextWindowRead(:final window, :final release) => .of({
       'kind': _RunResultKind.textWindowRead.name,
       'window': window.toJson(),
       'release': release.toJson(),
-      'stderr': stderr,
     }),
     ProgramRefused(:final reason, :final line, :final release) => .of({
       'kind': _RunResultKind.programRefused.name,
@@ -298,23 +299,19 @@ sealed class RunResult {
     (r) => switch (r.oneOf('kind', _RunResultKind.values, (k) => k.name)) {
       _RunResultKind.exited => Exited(
         r.integer('exitCode'),
-        stdout: _stdoutOrNotKept(r.value('stdout')),
-        stderr: r.string('stderr'),
+        output: _outputOrWithheld(r),
       ),
       _RunResultKind.killed => Killed(
         r.string('why'),
-        stdout: _stdoutOrNotKept(r.value('stdout')),
-        stderr: r.string('stderr'),
+        output: _outputOrWithheld(r),
       ),
       _RunResultKind.builtFileSaved => BuiltFileSaved(
         r.parsed('sha256', ObjectId.parse, _sha256Wanted),
         byteCount: _countOfAtLeast(0, r.value('byteCount')),
-        stderr: r.string('stderr'),
       ),
       _RunResultKind.textWindowRead => TextWindowRead(
         TextWindow.fromJson(r.value('window')),
         release: ProgramRelease.fromJson(r.value('release')),
-        stderr: r.string('stderr'),
       ),
       _RunResultKind.programRefused => ProgramRefused._read(r),
     },
@@ -330,10 +327,18 @@ enum _RunResultKind {
   programRefused,
 }
 
-/// [json] as stdout's text, or null when it is [JsonNull]: present, so a
-/// result that forgot it is refused.
-String? _stdoutOrNotKept(JsonValue json) =>
-    json is JsonNull ? null : json.asString();
+/// A program's output: what it printed on stdout and on stderr.
+typedef Output = ({String stdout, String stderr});
+
+/// `stdout` and `stderr` as [Output], or null when both are [JsonNull].
+/// Both must be present, so a result that forgot one is refused, and one
+/// null beside one string is refused at the null.
+Output? _outputOrWithheld(RecordingJsonReader r) {
+  final stdout = r.value('stdout');
+  final stderr = r.value('stderr');
+  if (stdout is JsonNull && stderr is JsonNull) return null;
+  return (stdout: stdout.asString(), stderr: stderr.asString());
+}
 
 /// [json] as an integer of at least [least], 0 or 1.
 int _countOfAtLeast(int least, JsonValue json) {
@@ -349,27 +354,25 @@ int _countOfAtLeast(int least, JsonValue json) {
   return count;
 }
 
-/// It ended by itself, with [exitCode]. [stdout] is what it printed there,
-/// or null when the run sent stdout anywhere but [StdoutGoesTo.runResult]
-/// and it was not kept: a built file it exited non-zero on, or a line that
-/// was not the answer the run asked for.
+/// It ended by itself, with [exitCode]. [output] is what it printed, or
+/// null when it was withheld: the run sent stdout to a built file or a
+/// text window ([StdoutGoesTo]), and did not end with that answer or a
+/// [ProgramRefused].
 final class Exited extends RunResult {
-  const Exited(this.exitCode, {required this.stdout, required this.stderr});
+  const Exited(this.exitCode, {required this.output});
 
   final int exitCode;
-  final String? stdout;
-  final String stderr;
+  final Output? output;
 }
 
 /// The driver killed it, because [why], such as `timed out after 600s`; it
-/// has no exit code. [stdout] is what it printed there, or null when the
-/// run sent stdout anywhere but [StdoutGoesTo.runResult].
+/// has no exit code. [output] is what it printed, or null when it was
+/// withheld because the run sent stdout to a built file or a text window.
 final class Killed extends RunResult {
-  const Killed(this.why, {required this.stdout, required this.stderr});
+  const Killed(this.why, {required this.output});
 
   final String why;
-  final String? stdout;
-  final String stderr;
+  final Output? output;
 }
 
 /// It exited with code 0, and what it printed on stdout is now the built
@@ -379,7 +382,7 @@ final class Killed extends RunResult {
 final class BuiltFileSaved extends RunResult {
   /// Throws an [ArgumentError] when [byteCount] is negative: a driver that
   /// counted the bytes it wrote has a bug.
-  BuiltFileSaved(this.file, {required this.byteCount, required this.stderr}) {
+  BuiltFileSaved(this.file, {required this.byteCount}) {
     if (byteCount < 0) {
       throw ArgumentError.value(byteCount, 'byteCount', 'is negative');
     }
@@ -387,38 +390,28 @@ final class BuiltFileSaved extends RunResult {
 
   final ObjectId file;
   final int byteCount;
-  final String stderr;
 }
 
 /// It exited with code 0, and its stdout was one line answering [window],
 /// from [release]: `{"window":{…},"release":{…}}`, as
 /// [TextWindowRead.toProgramLine] writes it.
 final class TextWindowRead extends RunResult {
-  const TextWindowRead(
-    this.window, {
-    required this.release,
-    required this.stderr,
-  });
+  const TextWindowRead(this.window, {required this.release});
 
-  /// The answer a program printed on [stdout], with [stderr], or null when
-  /// [stdout] is not exactly one such line.
-  static TextWindowRead? readProgramLine(
-    String stdout, {
-    required String stderr,
-  }) => _readOrNull(
+  /// The answer a program printed on [stdout], or null when [stdout] is not
+  /// exactly one such line.
+  static TextWindowRead? readProgramLine(String stdout) => _readOrNull(
     oneLineOfJson(stdout),
     (json) => json.asObject().strictly(
       (r) => TextWindowRead(
         TextWindow.fromJson(r.value('window')),
         release: ProgramRelease.fromJson(r.value('release')),
-        stderr: stderr,
       ),
     ),
   );
 
   final TextWindow window;
   final ProgramRelease release;
-  final String stderr;
 
   /// The line a program prints on stdout to answer with [window], without
   /// its `\n`.

@@ -378,12 +378,17 @@ void main() {
   group('RunResult', () {
     test('writes its keys in sorted order', () {
       expect(
-        jsonEncode(const Exited(0, stdout: 'out\n', stderr: 'err\n').toJson()),
+        jsonEncode(
+          const Exited(0, output: (stdout: 'out\n', stderr: 'err\n')).toJson(),
+        ),
         '{"exitCode":0,"kind":"exited","stderr":"err\\n","stdout":"out\\n"}',
       );
       expect(
         jsonEncode(
-          const Killed('timed out after 5s', stdout: '', stderr: '').toJson(),
+          const Killed(
+            'timed out after 5s',
+            output: (stdout: '', stderr: ''),
+          ).toJson(),
         ),
         '{"kind":"killed","stderr":"","stdout":"","why":"timed out after 5s"}',
       );
@@ -391,10 +396,14 @@ void main() {
 
     test('refuses to write text JSON may not carry, at its field', () {
       for (final (field, text, result) in [
-        ('stdout', 'a﷐b', const Exited(0, stdout: 'a﷐b', stderr: '')),
-        ('stderr', 'a￾b', const Exited(1, stdout: '', stderr: 'a￾b')),
-        ('stdout', 'a\uD800b', const Exited(0, stdout: 'a\uD800b', stderr: '')),
-        ('why', 'a﷯b', const Killed('a﷯b', stdout: '', stderr: '')),
+        ('stdout', 'a﷐b', const Exited(0, output: (stdout: 'a﷐b', stderr: ''))),
+        ('stderr', 'a￾b', const Exited(1, output: (stdout: '', stderr: 'a￾b'))),
+        (
+          'stdout',
+          'a\uD800b',
+          const Exited(0, output: (stdout: 'a\uD800b', stderr: '')),
+        ),
+        ('why', 'a﷯b', const Killed('a﷯b', output: (stdout: '', stderr: ''))),
       ]) {
         expect(result.toJson, _refusedAt(field, sent: text), reason: field);
       }
@@ -402,28 +411,33 @@ void main() {
 
     test('round-trips Exited', () {
       final decoded = RunResult.fromJson(
-        _overTheWire(const Exited(1, stdout: 'out', stderr: 'no').toJson()),
+        _overTheWire(
+          const Exited(1, output: (stdout: 'out', stderr: 'no')).toJson(),
+        ),
       );
       expect(
         decoded,
         isA<Exited>()
             .having((e) => e.exitCode, 'exitCode', 1)
-            .having((e) => e.stdout, 'stdout', 'out')
-            .having((e) => e.stderr, 'stderr', 'no'),
+            .having((e) => e.output?.stdout, 'stdout', 'out')
+            .having((e) => e.output?.stderr, 'stderr', 'no'),
       );
     });
 
     test('round-trips Killed', () {
       final decoded = RunResult.fromJson(
         _overTheWire(
-          const Killed('timed out', stdout: '', stderr: 'err').toJson(),
+          const Killed(
+            'timed out',
+            output: (stdout: '', stderr: 'err'),
+          ).toJson(),
         ),
       );
       expect(
         decoded,
         isA<Killed>()
             .having((k) => k.why, 'why', 'timed out')
-            .having((k) => k.stderr, 'stderr', 'err'),
+            .having((k) => k.output?.stderr, 'stderr', 'err'),
       );
     });
 
@@ -478,39 +492,33 @@ void main() {
   group('a run whose stdout went to a built file', () {
     test('writes the hash and size, never bytes, in sorted order', () {
       expect(
-        jsonEncode(
-          BuiltFileSaved(_hashOfAbc, byteCount: 3, stderr: '').toJson(),
-        ),
-        '{"byteCount":3,"kind":"builtFileSaved","sha256":"$_abcHex",'
-        '"stderr":""}',
+        jsonEncode(BuiltFileSaved(_hashOfAbc, byteCount: 3).toJson()),
+        '{"byteCount":3,"kind":"builtFileSaved","sha256":"$_abcHex"}',
       );
     });
 
     test('round-trips', () {
       final back = RunResult.fromJson(
-        _overTheWire(
-          BuiltFileSaved(_hashOfAbc, byteCount: 3, stderr: 'w').toJson(),
-        ),
+        _overTheWire(BuiltFileSaved(_hashOfAbc, byteCount: 3).toJson()),
       );
       expect(
         back,
         isA<BuiltFileSaved>()
             .having((b) => b.file, 'file', _hashOfAbc)
-            .having((b) => b.byteCount, 'byteCount', 3)
-            .having((b) => b.stderr, 'stderr', 'w'),
+            .having((b) => b.byteCount, 'byteCount', 3),
       );
     });
 
     test('refuses a negative size, when built and when read', () {
       expect(
-        () => BuiltFileSaved(_hashOfAbc, byteCount: -1, stderr: ''),
+        () => BuiltFileSaved(_hashOfAbc, byteCount: -1),
         throwsArgumentError,
       );
       expect(
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"$_abcHex",'
-            '"byteCount":-1,"stderr":""}',
+            '"byteCount":-1}',
           ),
         ),
         _refusedAt('byteCount'),
@@ -522,7 +530,7 @@ void main() {
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"secret",'
-            '"byteCount":3,"stderr":""}',
+            '"byteCount":3}',
           ),
         ),
         _refusedAt('sha256', sent: 'secret'),
@@ -531,28 +539,45 @@ void main() {
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"$_abcHex",'
-            '"byteCount":3,"stdout":"bytes","stderr":""}',
+            '"byteCount":3,"stderr":"crash dump"}',
           ),
         ),
         _refusedNaming('1 more'),
       );
     });
 
-    test('ending any other way keeps no stdout: null, written and read', () {
+    test('ending any other way withholds both streams: null, written and '
+        'read', () {
       for (final result in <RunResult>[
-        const Exited(1, stdout: null, stderr: 'refused'),
-        const Killed('timed out', stdout: null, stderr: ''),
+        const Exited(1, output: null),
+        const Killed('timed out', output: null),
       ]) {
         final json = result.toJson();
+        expect(jsonEncode(json), contains('"stderr":null'));
         expect(jsonEncode(json), contains('"stdout":null'));
         expect(
           RunResult.fromJson(_overTheWire(json)),
           anyOf(
-            isA<Exited>().having((e) => e.stdout, 'stdout', isNull),
-            isA<Killed>().having((k) => k.stdout, 'stdout', isNull),
+            isA<Exited>().having((e) => e.output, 'output', isNull),
+            isA<Killed>().having((k) => k.output, 'output', isNull),
           ),
         );
       }
+    });
+
+    test('refuses one stream withheld beside one kept, at the null', () {
+      expect(
+        () => RunResult.fromJson(
+          _wire('{"kind":"exited","exitCode":1,"stdout":null,"stderr":"x"}'),
+        ),
+        _refusedAt('stdout'),
+      );
+      expect(
+        () => RunResult.fromJson(
+          _wire('{"kind":"killed","why":"t","stdout":"x","stderr":null}'),
+        ),
+        _refusedAt('stderr'),
+      );
     });
 
     test('refuses a missing stdout rather than reading it as not kept', () {
@@ -606,11 +631,10 @@ void main() {
         TextWindowRead.readProgramLine(
           '{"window":{"text":"Hello","start":0,"end":5,"total":12},'
           '"release":{"name":"is_docx_reader","version":"0.3.0"}}',
-          stderr: '',
         ),
         isNotNull,
       );
-      final read = TextWindowRead.readProgramLine('$line\n', stderr: '')!;
+      final read = TextWindowRead.readProgramLine('$line\n')!;
       expect(read.window.text, 'Hello');
       expect(read.window.isLast, isFalse);
       expect(read.release, release);
@@ -631,11 +655,7 @@ void main() {
         '{"window":{"text":"Hi","start":0,"end":2,"total":2},$r,"x":1}',
         '{"refused":"tooLarge",$r}',
       ]) {
-        expect(
-          TextWindowRead.readProgramLine(stdout, stderr: ''),
-          isNull,
-          reason: stdout,
-        );
+        expect(TextWindowRead.readProgramLine(stdout), isNull, reason: stdout);
       }
     });
 
@@ -643,12 +663,11 @@ void main() {
       final result = TextWindowRead(
         TextWindow.parse(text: 'Hi', start: 3, end: 5, total: 5)!,
         release: release,
-        stderr: '',
       );
       expect(
         jsonEncode(result.toJson()),
         '{"kind":"textWindowRead","release":{"name":"is_docx_reader",'
-        '"version":"0.3.0"},"stderr":"","window":{"end":5,"start":3,'
+        '"version":"0.3.0"},"window":{"end":5,"start":3,'
         '"text":"Hi","total":5}}',
       );
       expect(
@@ -665,8 +684,7 @@ void main() {
         () => RunResult.fromJson(
           _wire(
             '{"kind":"textWindowRead","window":{"text":"Hi","start":0,'
-            '"end":3,"total":3},"release":{"name":"a","version":"1.0.0"},'
-            '"stderr":""}',
+            '"end":3,"total":3},"release":{"name":"a","version":"1.0.0"}}',
           ),
         ),
         _refusedAt('window', sent: 'Hi'),
@@ -758,7 +776,7 @@ void main() {
         Outcome.fromJson(_wire(text), RunResult.fromJson);
 
     test('round-trips a Ran', () {
-      const ran = Ran<RunResult>(Exited(0, stdout: 'ok', stderr: ''));
+      const ran = Ran<RunResult>(Exited(0, output: (stdout: 'ok', stderr: '')));
       final back = Outcome.fromJson(
         _overTheWire(ran.toJson((r) => r.toJson())),
         RunResult.fromJson,
@@ -768,7 +786,7 @@ void main() {
         isA<Ran<RunResult>>().having(
           (r) => r.output,
           'output',
-          isA<Exited>().having((e) => e.stdout, 'stdout', 'ok'),
+          isA<Exited>().having((e) => e.output?.stdout, 'stdout', 'ok'),
         ),
       );
     });
