@@ -124,68 +124,152 @@ final class FetchedFileStdin extends StdinSource {
   final ObjectId file;
 }
 
-/// Where a started program's stdout goes.
+/// Where a started program's stdout goes, as the flight rule's row decides
+/// it and the flight director's allow carries it to the program driver.
+/// Never the model's to choose, so it is not in [Args].
 ///
-/// For [builtFile] and [textWindow], nothing the program prints on either
-/// stream reaches a [Printed] or a result as text: stdout becomes the file
-/// or the window, and stderr is read only as a [ProgramRefused]. Only
-/// shapes this vocabulary defines reach the outcome, so a program that
-/// crashes cannot echo its input there.
-enum StdoutGoesTo {
-  /// Into the [RunResult] as text, with stderr, and into each [Printed] as
-  /// it prints it.
-  runResult,
+/// For [StdoutToBuiltFile] and [StdoutToTextWindow], nothing the program
+/// prints on either stream reaches a [Printed] or a result as text: stdout
+/// becomes the file or the window, and stderr is read only as a
+/// [ProgramRefused]. Only shapes this vocabulary defines reach the
+/// outcome, so a program that crashes cannot echo its input there.
+sealed class StdoutRoute {
+  const StdoutRoute();
 
-  /// Into a new file in the built folder of the suit the run is in, which
-  /// the web driver may send. The program driver writes it as the program
-  /// prints, and keeps it only when the program exits with code 0: then
-  /// the file is named by its sha256 and the result is [BuiltFileSaved].
-  /// On any other end the driver deletes what it wrote, so no partial
-  /// file, and nothing a refusing program prints, can become one; a
-  /// refusal is read from stderr as a [ProgramRefused].
-  builtFile,
+  /// A `kind` of `outcome`, `builtFile` or `textWindow`, then that case's
+  /// cap.
+  JsonObject toJson() => switch (this) {
+    StdoutToOutcome() => .of({'kind': _StdoutRouteKind.outcome.name}),
+    StdoutToBuiltFile(:final mostBytes) => .of({
+      'kind': _StdoutRouteKind.builtFile.name,
+      'mostBytes': mostBytes,
+    }),
+    StdoutToTextWindow(:final mostChars) => .of({
+      'kind': _StdoutRouteKind.textWindow.name,
+      'mostChars': mostChars,
+    }),
+  };
 
-  /// Into the result as one [TextWindow], when the program exits with code
-  /// 0 having printed exactly the line [TextWindowRead.toProgramLine]
-  /// writes: then the result is [TextWindowRead].
-  textWindow,
+  /// [json] as a route. A `kind` it doesn't know, a key that case doesn't
+  /// read (a `mostBytes` on `textWindow`, say), or a cap below 1 is a
+  /// [JsonFieldException] at its path, as is a value that is not an object.
+  factory StdoutRoute.fromJson(JsonValue json) => json.asObject().strictly(
+    (r) => switch (r.oneOf('kind', _StdoutRouteKind.values, (k) => k.name)) {
+      _StdoutRouteKind.outcome => const StdoutToOutcome(),
+      _StdoutRouteKind.builtFile => StdoutToBuiltFile._(
+        _countOfAtLeast(1, r.value('mostBytes')),
+      ),
+      _StdoutRouteKind.textWindow => StdoutToTextWindow._(
+        _countOfAtLeast(1, r.value('mostChars')),
+      ),
+    },
+  );
+}
+
+/// Which case a [StdoutRoute]'s JSON holds; its name is the `kind`.
+enum _StdoutRouteKind { outcome, builtFile, textWindow }
+
+/// Into the [RunResult] as text, with stderr, and into each [Printed] as
+/// the program prints it.
+final class StdoutToOutcome extends StdoutRoute {
+  const StdoutToOutcome();
+}
+
+/// Into a new file in the built folder of the suit the run is in, which
+/// the web driver may send.
+///
+/// The program driver writes it as the program prints, up to [mostBytes],
+/// and keeps it only when the program exits with code 0 within that: then
+/// the file is named by its sha256 and the result is [BuiltFileSaved]. On
+/// any other end, or past [mostBytes], the driver deletes what it wrote,
+/// so no partial file, and nothing a refusing program prints, can become
+/// one; a refusal is read from stderr as a [ProgramRefused].
+final class StdoutToBuiltFile extends StdoutRoute {
+  const StdoutToBuiltFile._(this.mostBytes);
+
+  /// A route to a built file of at most [mostBytes], or null when
+  /// [mostBytes] is less than 1.
+  static StdoutToBuiltFile? upTo(int mostBytes) =>
+      mostBytes >= 1 ? StdoutToBuiltFile._(mostBytes) : null;
+
+  final int mostBytes;
+}
+
+/// Into the result as one [TextWindow] of at most [mostChars] code points,
+/// when the program exits with code 0 having printed exactly the line
+/// [TextWindowRead.toProgramLine] writes: then the result is
+/// [TextWindowRead]. The driver withholds a window longer than [mostChars].
+final class StdoutToTextWindow extends StdoutRoute {
+  const StdoutToTextWindow._(this.mostChars);
+
+  /// A route to a window of at most [mostChars] code points, or null when
+  /// [mostChars] is less than 1.
+  static StdoutToTextWindow? upTo(int mostChars) =>
+      mostChars >= 1 ? StdoutToTextWindow._(mostChars) : null;
+
+  final int mostChars;
+}
+
+/// How long the program driver lets a run go before killing it, as the
+/// flight rule's row sets it: a whole number of seconds, at least 1. The
+/// driver may clamp it to its own bounds.
+final class RunTimeLimit {
+  const RunTimeLimit._(this.seconds);
+
+  /// [limit] as a time limit, or null unless it is positive and a whole
+  /// number of seconds, so nothing is rounded on the wire.
+  static RunTimeLimit? of(Duration limit) =>
+      limit > Duration.zero &&
+          limit.inMicroseconds % Duration.microsecondsPerSecond == 0
+      ? RunTimeLimit._(limit.inSeconds)
+      : null;
+
+  final int seconds;
+
+  Duration get duration => Duration(seconds: seconds);
+
+  /// The limit in seconds, as a JSON integer.
+  int toJson() => seconds;
+
+  /// [json] as a limit, or a [JsonFieldException] at its path when it is
+  /// not an integer of at least 1.
+  factory RunTimeLimit.fromJson(JsonValue json) =>
+      RunTimeLimit._(_countOfAtLeast(1, json));
+
+  @override
+  bool operator ==(Object other) =>
+      other is RunTimeLimit && other.seconds == seconds;
+
+  @override
+  int get hashCode => seconds.hashCode;
+
+  @override
+  String toString() => '${seconds}s';
 }
 
 /// What a started program is given. How long it may run, and when it is
 /// killed, is the driver's to decide. It holds only text JSON may carry, so
 /// what a program is given can always be written down.
 final class Args {
-  Args._(
-    List<String> args, {
-    required this.stdin,
-    required this.stdoutGoesTo,
-    required this.inFolder,
-  }) : args = List.unmodifiable(args);
+  Args._(List<String> args, {required this.stdin, required this.inFolder})
+    : args = List.unmodifiable(args);
 
-  /// A copy of [args], with [stdin], [stdoutGoesTo] and [inFolder], or null
+  /// A copy of [args], with [stdin] and [inFolder], or null
   /// when an argument holds a lone surrogate or a noncharacter (see
   /// [isInterchangeText]), since JSON may not carry one. A [TextStdin] and
   /// a [RelativePath] never hold one.
   static Args? parse(
     List<String> args, {
     StdinSource stdin = const NoStdin(),
-    StdoutGoesTo stdoutGoesTo = StdoutGoesTo.runResult,
     RelativePath inFolder = RelativePath.root,
   }) => args.every(isInterchangeText)
-      ? Args._(
-          args,
-          stdin: stdin,
-          stdoutGoesTo: stdoutGoesTo,
-          inFolder: inFolder,
-        )
+      ? Args._(args, stdin: stdin, inFolder: inFolder)
       : null;
 
   /// Unmodifiable.
   final List<String> args;
 
   final StdinSource stdin;
-
-  final StdoutGoesTo stdoutGoesTo;
 
   /// The folder it runs in, relative to the driver's root. Whether this may
   /// leave that root is the operator's choice, enforced by the driver.
@@ -195,13 +279,11 @@ final class Args {
   JsonObject toJson() => .of({
     'args': args,
     'stdin': stdin.toJson(),
-    'stdoutGoesTo': stdoutGoesTo.name,
     'inFolder': inFolder.toJson(),
   });
 
-  /// [json] as what a program is given; a missing `stdin` is [NoStdin], a
-  /// missing `stdoutGoesTo` is [StdoutGoesTo.runResult], and a missing
-  /// `inFolder` is the root. A key it doesn't read, an `inFolder` not
+  /// [json] as what a program is given; a missing `stdin` is [NoStdin],
+  /// and a missing `inFolder` is the root. A key it doesn't read, an `inFolder` not
   /// already in normal form, or a `stdin` [StdinSource.fromJson] refuses
   /// is a [JsonFieldException], as is a value that is not an object.
   factory Args.fromJson(JsonValue json) => json.asObject().strictly(
@@ -211,9 +293,6 @@ final class Args {
         final stdin? => StdinSource.fromJson(stdin),
         null => const NoStdin(),
       },
-      stdoutGoesTo: r.has('stdoutGoesTo')
-          ? r.oneOf('stdoutGoesTo', StdoutGoesTo.values, (s) => s.name)
-          : StdoutGoesTo.runResult,
       inFolder:
           r.parsedOrNull(
             'inFolder',
@@ -356,7 +435,7 @@ int _countOfAtLeast(int least, JsonValue json) {
 
 /// It ended by itself, with [exitCode]. [output] is what it printed, or
 /// null when it was withheld: the run sent stdout to a built file or a
-/// text window ([StdoutGoesTo]), and did not end with that answer or a
+/// text window ([StdoutRoute]), and did not end with that answer or a
 /// [ProgramRefused].
 final class Exited extends RunResult {
   const Exited(this.exitCode, {required this.output});

@@ -3,13 +3,18 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'printed.dart';
 import 'program.dart';
 
-/// Runs a program as a process from start to exit (or kill), reporting each
-/// [Printed] to [report] as it prints it. How long it may run, and when it
-/// is killed, is the driver's.
+/// Runs a program as a process from start to exit (or kill), sending its
+/// stdout where [route] says, and reporting each [Printed] to [report] as
+/// it prints it when [route] is [StdoutToOutcome]. It is killed after
+/// [timeLimit], clamped to the driver's own bounds, or after the driver's
+/// default when [timeLimit] is null. [route] and [timeLimit] come from the
+/// flight director's allow, never from [args].
 abstract interface class RunsPrograms {
   Future<Outcome<RunResult>> runProgram(
     ProgramName program,
     Args args, {
+    required StdoutRoute route,
+    required RunTimeLimit? timeLimit,
     required void Function(Printed printed) report,
   });
 }

@@ -191,8 +191,7 @@ void main() {
     test('writes its keys in sorted order', () {
       expect(
         jsonEncode(Args.parse(['status'])!.toJson()),
-        '{"args":["status"],"inFolder":"","stdin":{"kind":"none"},'
-        '"stdoutGoesTo":"runResult"}',
+        '{"args":["status"],"inFolder":"","stdin":{"kind":"none"}}',
       );
       expect(
         jsonEncode(
@@ -202,20 +201,14 @@ void main() {
             inFolder: RelativePath('sub'),
           )!.toJson(),
         ),
-        '{"args":["a"],"inFolder":"sub","stdin":{"kind":"text","text":"x"},'
-        '"stdoutGoesTo":"runResult"}',
+        '{"args":["a"],"inFolder":"sub","stdin":{"kind":"text","text":"x"}}',
       );
       expect(
         jsonEncode(
-          Args.parse(
-            [],
-            stdin: FetchedFileStdin(_hashOfAbc),
-            stdoutGoesTo: StdoutGoesTo.builtFile,
-          )!.toJson(),
+          Args.parse([], stdin: FetchedFileStdin(_hashOfAbc))!.toJson(),
         ),
         '{"args":[],"inFolder":"",'
-        '"stdin":{"kind":"fetchedFile","sha256":"$_abcHex"},'
-        '"stdoutGoesTo":"builtFile"}',
+        '"stdin":{"kind":"fetchedFile","sha256":"$_abcHex"}}',
       );
     });
 
@@ -256,7 +249,6 @@ void main() {
       );
       expect(decoded.args, ['status']);
       expect(decoded.stdin, isA<NoStdin>());
-      expect(decoded.stdoutGoesTo, StdoutGoesTo.runResult);
       expect(decoded.inFolder, RelativePath.root);
     });
 
@@ -275,22 +267,20 @@ void main() {
       expect(decoded.inFolder, args.inFolder);
     });
 
-    test('round-trips a fetched file on stdin and stdout to a built file', () {
-      final args = Args.parse(
-        ['--offset', '0'],
-        stdin: FetchedFileStdin(_hashOfAbc),
-        stdoutGoesTo: StdoutGoesTo.builtFile,
-      )!;
+    test('round-trips a fetched file on stdin', () {
+      final args = Args.parse([
+        '--offset',
+        '0',
+      ], stdin: FetchedFileStdin(_hashOfAbc))!;
       final decoded = Args.fromJson(_overTheWire(args.toJson()));
       expect(
         decoded.stdin,
         isA<FetchedFileStdin>().having((f) => f.file, 'file', _hashOfAbc),
       );
-      expect(decoded.stdoutGoesTo, StdoutGoesTo.builtFile);
     });
 
-    test('refuses a stdin of unknown kind, a bad sha256, a bad text or an '
-        'unknown stdout target, at its path, without repeating it', () {
+    test('refuses a stdin of unknown kind, a bad sha256, or a stdout route, '
+        'at its path, without repeating it', () {
       for (final (json, path, sent) in [
         (
           '{"args":[],"stdin":{"kind":"path","path":"/etc"}}',
@@ -308,11 +298,6 @@ void main() {
           _abcHex.toUpperCase(),
         ),
         ('{"args":[],"stdin":"x"}', 'stdin', null),
-        (
-          '{"args":[],"stdoutGoesTo":"secretFile"}',
-          'stdoutGoesTo',
-          'secretFile',
-        ),
       ]) {
         expect(
           () => Args.fromJson(_wire(json)),
@@ -320,6 +305,13 @@ void main() {
           reason: json,
         );
       }
+      // The route is the allow's, never the model's.
+      expect(
+        () => Args.fromJson(
+          _wire('{"args":[],"route":{"kind":"builtFile","mostBytes":9}}'),
+        ),
+        _refusedNaming('1 more'),
+      );
     });
 
     test("refuses a key a stdin's case doesn't read", () {
@@ -336,10 +328,9 @@ void main() {
       }
     });
 
-    test('reads a missing stdin, stdoutGoesTo and inFolder as defaults', () {
+    test('reads a missing stdin and inFolder as none and the root', () {
       final decoded = Args.fromJson(_wire('{"args":[]}'));
       expect(decoded.stdin, isA<NoStdin>());
-      expect(decoded.stdoutGoesTo, StdoutGoesTo.runResult);
       expect(decoded.inFolder, RelativePath.root);
     });
 
@@ -372,6 +363,92 @@ void main() {
         _refusedNaming('args'),
       );
       expect(() => Args.fromJson(_wire('["status"]')), _refusedAt(''));
+    });
+  });
+
+  group('StdoutRoute', () {
+    test('writes each case with only its own cap, in sorted order', () {
+      expect(
+        jsonEncode(const StdoutToOutcome().toJson()),
+        '{"kind":"outcome"}',
+      );
+      expect(
+        jsonEncode(StdoutToBuiltFile.upTo(1048576)!.toJson()),
+        '{"kind":"builtFile","mostBytes":1048576}',
+      );
+      expect(
+        jsonEncode(StdoutToTextWindow.upTo(4000)!.toJson()),
+        '{"kind":"textWindow","mostChars":4000}',
+      );
+    });
+
+    test('builds a cap only of at least 1', () {
+      expect(StdoutToBuiltFile.upTo(0), isNull);
+      expect(StdoutToBuiltFile.upTo(-1), isNull);
+      expect(StdoutToBuiltFile.upTo(1)?.mostBytes, 1);
+      expect(StdoutToTextWindow.upTo(0), isNull);
+      expect(StdoutToTextWindow.upTo(1)?.mostChars, 1);
+    });
+
+    test('round-trips every case', () {
+      for (final route in <StdoutRoute>[
+        const StdoutToOutcome(),
+        StdoutToBuiltFile.upTo(10)!,
+        StdoutToTextWindow.upTo(20)!,
+      ]) {
+        final back = StdoutRoute.fromJson(_overTheWire(route.toJson()));
+        expect(jsonEncode(back.toJson()), jsonEncode(route.toJson()));
+        expect(back.runtimeType, route.runtimeType);
+      }
+    });
+
+    test("refuses another case's cap, a missing cap or one below 1", () {
+      for (final (json, path) in [
+        ('{"kind":"textWindow","mostBytes":9}', null),
+        ('{"kind":"builtFile","mostChars":9}', null),
+        ('{"kind":"outcome","mostBytes":9}', null),
+        ('{"kind":"builtFile"}', 'mostBytes'),
+        ('{"kind":"builtFile","mostBytes":0}', 'mostBytes'),
+        ('{"kind":"textWindow","mostChars":0}', 'mostChars'),
+        ('{"kind":"file"}', 'kind'),
+      ]) {
+        expect(
+          () => StdoutRoute.fromJson(_wire(json)),
+          path == null ? throwsA(isA<JsonFieldException>()) : _refusedAt(path),
+          reason: json,
+        );
+      }
+    });
+  });
+
+  group('RunTimeLimit', () {
+    test('is a positive whole number of seconds, nothing else', () {
+      expect(RunTimeLimit.of(const Duration(seconds: 30))?.seconds, 30);
+      expect(
+        RunTimeLimit.of(const Duration(minutes: 2))?.duration,
+        const Duration(minutes: 2),
+      );
+      for (final bad in [
+        Duration.zero,
+        const Duration(seconds: -5),
+        const Duration(milliseconds: 1500),
+        const Duration(microseconds: 1),
+      ]) {
+        expect(RunTimeLimit.of(bad), isNull, reason: '$bad');
+      }
+    });
+
+    test('is seconds on the wire, and refuses below 1', () {
+      final limit = RunTimeLimit.of(const Duration(seconds: 600))!;
+      expect(jsonEncode(limit.toJson()), '600');
+      expect(RunTimeLimit.fromJson(_overTheWire(limit.toJson())), limit);
+      for (final text in ['0', '-1', '1.5', '"60"', 'null']) {
+        expect(
+          () => RunTimeLimit.fromJson(_wire(text)),
+          throwsA(isA<JsonFieldException>()),
+          reason: text,
+        );
+      }
     });
   });
 
@@ -726,6 +803,7 @@ void main() {
       for (final good in ['tooLarge', 'a', 'notWordDocument2']) {
         expect(RefusalIdentifier.parse(good)?.value, good);
       }
+      expect(ProgramRelease.parse('a', '1.0.0-${'x' * 60}'), isNull);
       for (final bad in [
         '',
         'TooLarge',

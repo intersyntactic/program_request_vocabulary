@@ -8,10 +8,12 @@ final class ProgramRelease {
 
   /// [name] and [version] as a release, or null unless [name] is a Dart
   /// package name (lower-case letters, digits and `_`, starting with a
-  /// letter, at most 64) and [version] is a semantic version such as
-  /// `0.3.0` or `1.0.0-dev.2+build.5`.
+  /// letter, at most 64) and [version] is a semantic version of at most 64
+  /// characters, such as `0.3.0` or `1.0.0-dev.2+build.5`.
   static ProgramRelease? parse(String name, String version) =>
-      _packageName.hasMatch(name) && _semanticVersion.hasMatch(version)
+      _packageName.hasMatch(name) &&
+          version.length <= 64 &&
+          _semanticVersion.hasMatch(version)
       ? ProgramRelease._(name, version)
       : null;
 
