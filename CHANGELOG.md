@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0
+
+- **Breaking:** `Args.stdin` is a `StdinSource`: `NoStdin`, `TextStdin`
+  (built by `parse`, null for text JSON may not carry) or
+  `FetchedFileStdin`, the file the web driver fetched, named by its sha256
+  as an `ObjectId`. No case is a path. Its JSON is an object with a `kind`.
+- `Args.stdoutGoesTo`, a `StdoutGoesTo`: `runResult` (as before),
+  `builtFile` (kept as a file named by its sha256, only on exit 0) or
+  `textWindow` (one line answering a `TextWindow`).
+- **Breaking:** `RunResult` has no `stdout` or `stderr`; each case carries
+  its own. `Exited.stdout` and `Killed.stdout` are null when the run's
+  stdout went elsewhere and was not kept.
+- New results: `BuiltFileSaved` (the sha256 and byte count, never the
+  bytes), `TextWindowRead` (a `TextWindow` counted in code points, and the
+  `ProgramRelease` that answered) and `ProgramRefused` (a
+  `RefusalIdentifier`, an optional line from 1, and the release).
+  `TextWindowRead.readProgramLine` and `ProgramRefused.readProgramLine`
+  read a program's one-line answer, and `toProgramLine` writes it.
+- On `is_content_id` ^0.2.1.
+
 ## 0.7.1
 
 - `ProgramsFolder` and `AbsoluteProgramPath` move here from the flight

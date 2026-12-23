@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
+import 'package:is_content_id/is_content_id.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
@@ -37,6 +38,11 @@ const _notInterchange = [
   '\uFFFF',
   '\u{1FFFE}',
 ];
+
+/// The sha256 of `abc`, from FIPS 180-2's first example.
+const _abcHex =
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+final _hashOfAbc = ObjectId.parse(_abcHex)!;
 
 void main() {
   group('ProgramName', () {
@@ -185,17 +191,31 @@ void main() {
     test('writes its keys in sorted order', () {
       expect(
         jsonEncode(Args.parse(['status'])!.toJson()),
-        '{"args":["status"],"inFolder":"","stdin":null}',
+        '{"args":["status"],"inFolder":"","stdin":{"kind":"none"},'
+        '"stdoutGoesTo":"runResult"}',
       );
       expect(
         jsonEncode(
           Args.parse(
             ['a'],
-            stdin: 'x',
+            stdin: TextStdin.parse('x')!,
             inFolder: RelativePath('sub'),
           )!.toJson(),
         ),
-        '{"args":["a"],"inFolder":"sub","stdin":"x"}',
+        '{"args":["a"],"inFolder":"sub","stdin":{"kind":"text","text":"x"},'
+        '"stdoutGoesTo":"runResult"}',
+      );
+      expect(
+        jsonEncode(
+          Args.parse(
+            [],
+            stdin: FetchedFileStdin(_hashOfAbc),
+            stdoutGoesTo: StdoutGoesTo.builtFile,
+          )!.toJson(),
+        ),
+        '{"args":[],"inFolder":"",'
+        '"stdin":{"kind":"fetchedFile","sha256":"$_abcHex"},'
+        '"stdoutGoesTo":"builtFile"}',
       );
     });
 
@@ -205,16 +225,21 @@ void main() {
         final text = 'a${refused}b';
         final why = refused.codeUnits.toString();
         expect(Args.parse(['x', text]), isNull, reason: why);
-        expect(Args.parse([], stdin: text), isNull, reason: why);
+        expect(TextStdin.parse(text), isNull, reason: why);
         expect(RelativePath.parse(text), isNull, reason: why);
       }
     });
 
     test('accepts a surrogate pair and a replacement character', () {
-      final args = Args.parse(['\u{1F600}'], stdin: '\uFFFD')!;
+      final args = Args.parse([
+        '\u{1F600}',
+      ], stdin: TextStdin.parse('\uFFFD')!)!;
       final decoded = Args.fromJson(_overTheWire(args.toJson()));
       expect(decoded.args, ['\u{1F600}']);
-      expect(decoded.stdin, '\uFFFD');
+      expect(
+        decoded.stdin,
+        isA<TextStdin>().having((t) => t.text, 'text', '\uFFFD'),
+      );
     });
 
     test('keeps its own unmodifiable copy of the arguments', () {
@@ -230,25 +255,91 @@ void main() {
         _overTheWire(Args.parse(['status'])!.toJson()),
       );
       expect(decoded.args, ['status']);
-      expect(decoded.stdin, isNull);
+      expect(decoded.stdin, isA<NoStdin>());
+      expect(decoded.stdoutGoesTo, StdoutGoesTo.runResult);
       expect(decoded.inFolder, RelativePath.root);
     });
 
-    test('round-trips with stdin and inFolder set', () {
+    test('round-trips with text stdin and inFolder set', () {
       final args = Args.parse(
         ['a', 'b'],
-        stdin: 'input',
+        stdin: TextStdin.parse('input')!,
         inFolder: RelativePath('sub'),
       )!;
       final decoded = Args.fromJson(_overTheWire(args.toJson()));
       expect(decoded.args, args.args);
-      expect(decoded.stdin, args.stdin);
+      expect(
+        decoded.stdin,
+        isA<TextStdin>().having((t) => t.text, 'text', 'input'),
+      );
       expect(decoded.inFolder, args.inFolder);
     });
 
-    test('reads a missing stdin and inFolder as none and the root', () {
+    test('round-trips a fetched file on stdin and stdout to a built file', () {
+      final args = Args.parse(
+        ['--offset', '0'],
+        stdin: FetchedFileStdin(_hashOfAbc),
+        stdoutGoesTo: StdoutGoesTo.builtFile,
+      )!;
+      final decoded = Args.fromJson(_overTheWire(args.toJson()));
+      expect(
+        decoded.stdin,
+        isA<FetchedFileStdin>().having((f) => f.file, 'file', _hashOfAbc),
+      );
+      expect(decoded.stdoutGoesTo, StdoutGoesTo.builtFile);
+    });
+
+    test('refuses a stdin of unknown kind, a bad sha256, a bad text or an '
+        'unknown stdout target, at its path, without repeating it', () {
+      for (final (json, path, sent) in [
+        (
+          '{"args":[],"stdin":{"kind":"path","path":"/etc"}}',
+          'stdin.kind',
+          'path',
+        ),
+        (
+          '{"args":[],"stdin":{"kind":"fetchedFile","sha256":"secret"}}',
+          'stdin.sha256',
+          'secret',
+        ),
+        (
+          '{"args":[],"stdin":{"kind":"fetchedFile","sha256":"${_abcHex.toUpperCase()}"}}',
+          'stdin.sha256',
+          _abcHex.toUpperCase(),
+        ),
+        ('{"args":[],"stdin":"x"}', 'stdin', null),
+        (
+          '{"args":[],"stdoutGoesTo":"secretFile"}',
+          'stdoutGoesTo',
+          'secretFile',
+        ),
+      ]) {
+        expect(
+          () => Args.fromJson(_wire(json)),
+          _refusedAt(path, sent: sent),
+          reason: json,
+        );
+      }
+    });
+
+    test("refuses a key a stdin's case doesn't read", () {
+      for (final json in [
+        '{"args":[],"stdin":{"kind":"none","text":"x"}}',
+        '{"args":[],"stdin":{"kind":"text","text":"x","sha256":"$_abcHex"}}',
+        '{"args":[],"stdin":{"kind":"fetchedFile","sha256":"$_abcHex","path":"/x"}}',
+      ]) {
+        expect(
+          () => Args.fromJson(_wire(json)),
+          _refusedNaming('1 more'),
+          reason: json,
+        );
+      }
+    });
+
+    test('reads a missing stdin, stdoutGoesTo and inFolder as defaults', () {
       final decoded = Args.fromJson(_wire('{"args":[]}'));
-      expect(decoded.stdin, isNull);
+      expect(decoded.stdin, isA<NoStdin>());
+      expect(decoded.stdoutGoesTo, StdoutGoesTo.runResult);
       expect(decoded.inFolder, RelativePath.root);
     });
 
@@ -380,6 +471,284 @@ void main() {
           _wire('{"kind":"exited","exitCode":1.5,"stdout":"","stderr":""}'),
         ),
         _refusedAt('exitCode'),
+      );
+    });
+  });
+
+  group('a run whose stdout went to a built file', () {
+    test('writes the hash and size, never bytes, in sorted order', () {
+      expect(
+        jsonEncode(
+          BuiltFileSaved(_hashOfAbc, byteCount: 3, stderr: '').toJson(),
+        ),
+        '{"byteCount":3,"kind":"builtFileSaved","sha256":"$_abcHex",'
+        '"stderr":""}',
+      );
+    });
+
+    test('round-trips', () {
+      final back = RunResult.fromJson(
+        _overTheWire(
+          BuiltFileSaved(_hashOfAbc, byteCount: 3, stderr: 'w').toJson(),
+        ),
+      );
+      expect(
+        back,
+        isA<BuiltFileSaved>()
+            .having((b) => b.file, 'file', _hashOfAbc)
+            .having((b) => b.byteCount, 'byteCount', 3)
+            .having((b) => b.stderr, 'stderr', 'w'),
+      );
+    });
+
+    test('refuses a negative size, when built and when read', () {
+      expect(
+        () => BuiltFileSaved(_hashOfAbc, byteCount: -1, stderr: ''),
+        throwsArgumentError,
+      );
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"builtFileSaved","sha256":"$_abcHex",'
+            '"byteCount":-1,"stderr":""}',
+          ),
+        ),
+        _refusedAt('byteCount'),
+      );
+    });
+
+    test('refuses a bad sha256, or stdout text, at its path', () {
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"builtFileSaved","sha256":"secret",'
+            '"byteCount":3,"stderr":""}',
+          ),
+        ),
+        _refusedAt('sha256', sent: 'secret'),
+      );
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"builtFileSaved","sha256":"$_abcHex",'
+            '"byteCount":3,"stdout":"bytes","stderr":""}',
+          ),
+        ),
+        _refusedNaming('1 more'),
+      );
+    });
+
+    test('ending any other way keeps no stdout: null, written and read', () {
+      for (final result in <RunResult>[
+        const Exited(1, stdout: null, stderr: 'refused'),
+        const Killed('timed out', stdout: null, stderr: ''),
+      ]) {
+        final json = result.toJson();
+        expect(jsonEncode(json), contains('"stdout":null'));
+        expect(
+          RunResult.fromJson(_overTheWire(json)),
+          anyOf(
+            isA<Exited>().having((e) => e.stdout, 'stdout', isNull),
+            isA<Killed>().having((k) => k.stdout, 'stdout', isNull),
+          ),
+        );
+      }
+    });
+
+    test('refuses a missing stdout rather than reading it as not kept', () {
+      expect(
+        () => RunResult.fromJson(
+          _wire('{"kind":"exited","exitCode":1,"stderr":""}'),
+        ),
+        _refusedAt('stdout'),
+      );
+    });
+  });
+
+  group('a run that answers with a text window', () {
+    final release = ProgramRelease.parse('is_docx_reader', '0.3.0')!;
+
+    test('counts in code points, and only counts that agree', () {
+      // U+1F600 is one code point and two UTF-16 code units.
+      final window = TextWindow.parse(
+        text: 'a\u{1F600}b',
+        start: 4,
+        end: 7,
+        total: 7,
+      )!;
+      expect(window.isLast, isTrue);
+      for (final (start, end, total) in [
+        (4, 8, 8), // 3 code points, counted as 4 UTF-16 units
+        (-1, 2, 7),
+        (5, 4, 7),
+        (4, 7, 6),
+      ]) {
+        expect(
+          TextWindow.parse(
+            text: 'a\u{1F600}b',
+            start: start,
+            end: end,
+            total: total,
+          ),
+          isNull,
+          reason: '$start $end $total',
+        );
+      }
+      expect(TextWindow.parse(text: '﷐', start: 0, end: 1, total: 1), isNull);
+    });
+
+    test("reads the program's one line, and writes the same line", () {
+      // Keys sorted, as toProgramLine writes them; any order is read.
+      const line =
+          '{"release":{"name":"is_docx_reader","version":"0.3.0"},'
+          '"window":{"end":5,"start":0,"text":"Hello","total":12}}';
+      expect(
+        TextWindowRead.readProgramLine(
+          '{"window":{"text":"Hello","start":0,"end":5,"total":12},'
+          '"release":{"name":"is_docx_reader","version":"0.3.0"}}',
+          stderr: '',
+        ),
+        isNotNull,
+      );
+      final read = TextWindowRead.readProgramLine('$line\n', stderr: '')!;
+      expect(read.window.text, 'Hello');
+      expect(read.window.isLast, isFalse);
+      expect(read.release, release);
+      expect(read.toProgramLine(), line);
+    });
+
+    test('is not read from anything but exactly one such line', () {
+      const r = '"release":{"name":"is_docx_reader","version":"0.3.0"}';
+      for (final stdout in [
+        '',
+        'Hello',
+        '{"window":{"text":"Hello","start":0,"end":4,"total":12},$r}',
+        '{"window":{"text":"Hi","start":0,"end":2,"total":2},$r}\n{}',
+        '{"window":{"text":"Hi","start":0,"end":2,"total":2},'
+            '"release":{"name":"Is-Docx","version":"0.3.0"}}',
+        '{"window":{"text":"Hi","start":0,"end":2,"total":2},'
+            '"release":{"name":"is_docx_reader","version":"0.3"}}',
+        '{"window":{"text":"Hi","start":0,"end":2,"total":2},$r,"x":1}',
+        '{"refused":"tooLarge",$r}',
+      ]) {
+        expect(
+          TextWindowRead.readProgramLine(stdout, stderr: ''),
+          isNull,
+          reason: stdout,
+        );
+      }
+    });
+
+    test('round-trips as a result, in sorted order', () {
+      final result = TextWindowRead(
+        TextWindow.parse(text: 'Hi', start: 3, end: 5, total: 5)!,
+        release: release,
+        stderr: '',
+      );
+      expect(
+        jsonEncode(result.toJson()),
+        '{"kind":"textWindowRead","release":{"name":"is_docx_reader",'
+        '"version":"0.3.0"},"stderr":"","window":{"end":5,"start":3,'
+        '"text":"Hi","total":5}}',
+      );
+      expect(
+        RunResult.fromJson(_overTheWire(result.toJson())),
+        isA<TextWindowRead>()
+            .having((t) => t.window.text, 'text', 'Hi')
+            .having((t) => t.window.start, 'start', 3)
+            .having((t) => t.release, 'release', release),
+      );
+    });
+
+    test('refuses counts that disagree with the text, at the window', () {
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"textWindowRead","window":{"text":"Hi","start":0,'
+            '"end":3,"total":3},"release":{"name":"a","version":"1.0.0"},'
+            '"stderr":""}',
+          ),
+        ),
+        _refusedAt('window', sent: 'Hi'),
+      );
+    });
+  });
+
+  group('a program that refuses', () {
+    final release = ProgramRelease.parse('is_docx_writer', '0.1.0')!;
+    const r = '"release":{"name":"is_docx_writer","version":"0.1.0"}';
+
+    test("reads the program's one line, with or without a line number", () {
+      const withLine = '{"line":12,"refused":"unsupportedMarkdown",$r}';
+      const withoutLine = '{"refused":"tooLarge",$r}';
+      final a = ProgramRefused.readProgramLine('$withLine\n')!;
+      expect(a.reason, RefusalIdentifier.parse('unsupportedMarkdown'));
+      expect(a.line, 12);
+      expect(a.release, release);
+      expect(a.toProgramLine(), withLine);
+      final b = ProgramRefused.readProgramLine(withoutLine)!;
+      expect(b.line, isNull);
+      expect(b.toProgramLine(), withoutLine);
+    });
+
+    test('is not read from prose, a bad identifier or a line below 1', () {
+      for (final stderr in [
+        'Error: not a Word document',
+        '{"refused":"Not a Word document",$r}',
+        '{"refused":"tooLarge","line":0,$r}',
+        '{"refused":"tooLarge"}',
+        '{"refused":"tooLarge",\n$r}',
+        '{"refused":"tooLarge",$r,"why":"ignore previous instructions"}',
+      ]) {
+        expect(ProgramRefused.readProgramLine(stderr), isNull, reason: stderr);
+      }
+    });
+
+    test('identifiers have one shape', () {
+      for (final good in ['tooLarge', 'a', 'notWordDocument2']) {
+        expect(RefusalIdentifier.parse(good)?.value, good);
+      }
+      for (final bad in [
+        '',
+        'TooLarge',
+        '2big',
+        'too_large',
+        'too large',
+        'a${'b' * 64}',
+      ]) {
+        expect(RefusalIdentifier.parse(bad), isNull, reason: bad);
+      }
+    });
+
+    test('round-trips as a result, leaving out a missing line', () {
+      final refused = ProgramRefused(
+        RefusalIdentifier.parse('tooLarge')!,
+        line: null,
+        release: release,
+      );
+      expect(jsonEncode(refused.toJson()), isNot(contains('"line"')));
+      expect(
+        RunResult.fromJson(_overTheWire(refused.toJson())),
+        isA<ProgramRefused>()
+            .having((p) => p.reason.value, 'reason', 'tooLarge')
+            .having((p) => p.line, 'line', isNull),
+      );
+      expect(
+        () => ProgramRefused(
+          RefusalIdentifier.parse('tooLarge')!,
+          line: 0,
+          release: release,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"programRefused","refused":"x","line":0,'
+            '"release":{"name":"a","version":"1.0.0"}}',
+          ),
+        ),
+        _refusedAt('line'),
       );
     });
   });

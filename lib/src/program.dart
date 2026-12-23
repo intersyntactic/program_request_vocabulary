@@ -1,6 +1,12 @@
+import 'dart:convert';
+
 import 'package:checked_json/checked_json.dart';
+import 'package:is_content_id/is_content_id.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+
+import 'printed.dart';
+import 'program_answers.dart';
 
 /// A program this machine can start, by name, such as `git`: named, never
 /// located, so the machine's driver decides which file that name runs.
@@ -46,47 +52,165 @@ final class ProgramName {
   String toString() => value;
 }
 
+/// What the program driver writes to a started program's stdin: [NoStdin],
+/// [TextStdin] or [FetchedFileStdin]. None of them is a path: a program
+/// never learns where a file lives, or its name.
+sealed class StdinSource {
+  const StdinSource();
+
+  /// A `kind` of `none`, `text` or `fetchedFile`, then the case's field.
+  JsonObject toJson() => switch (this) {
+    NoStdin() => .of({'kind': _StdinKind.none.name}),
+    TextStdin(:final text) => .of({'kind': _StdinKind.text.name, 'text': text}),
+    FetchedFileStdin(:final file) => .of({
+      'kind': _StdinKind.fetchedFile.name,
+      'sha256': file.hex,
+    }),
+  };
+
+  /// [json] as a stdin source. A `kind` it doesn't know, a key that case
+  /// doesn't read, text JSON may not carry, or a `sha256` that is not one
+  /// in lower-case hex is a [JsonFieldException], as is a value that is not
+  /// an object.
+  factory StdinSource.fromJson(JsonValue json) => json.asObject().strictly(
+    (r) => switch (r.oneOf('kind', _StdinKind.values, (k) => k.name)) {
+      _StdinKind.none => const NoStdin(),
+      _StdinKind.text => r.parsed(
+        'text',
+        TextStdin.parse,
+        const WantedPhrase('text JSON may carry'),
+      ),
+      _StdinKind.fetchedFile => FetchedFileStdin(
+        r.parsed('sha256', ObjectId.parse, _sha256Wanted),
+      ),
+    },
+  );
+}
+
+/// Which case a [StdinSource]'s JSON holds; its name is the `kind`.
+enum _StdinKind { none, text, fetchedFile }
+
+const _sha256Wanted = WantedPhrase('a sha256 in lower-case hex');
+
+/// Stdin is closed at once.
+final class NoStdin extends StdinSource {
+  const NoStdin();
+}
+
+/// [text] is written to stdin, then stdin is closed.
+final class TextStdin extends StdinSource {
+  const TextStdin._(this.text);
+
+  /// [text] as stdin, or null when it holds a lone surrogate or a
+  /// noncharacter (see [isInterchangeText]), since JSON may not carry one.
+  static TextStdin? parse(String text) =>
+      isInterchangeText(text) ? TextStdin._(text) : null;
+
+  final String text;
+}
+
+/// The file the web driver fetched for this trajectory whose sha256 is
+/// [file] is written to stdin, then stdin is closed.
+///
+/// The program driver opens the file in the fetched folder of the suit the
+/// run is in, never following a link, and hashes all of its bytes before
+/// the program reads any of them. When the hash is not [file], or there is
+/// no such file, the program is never started. So a program reads only
+/// bytes whose hash is the one the flight director allowed, and never
+/// learns the hash or where the file was.
+final class FetchedFileStdin extends StdinSource {
+  const FetchedFileStdin(this.file);
+
+  final ObjectId file;
+}
+
+/// Where a started program's stdout goes.
+enum StdoutGoesTo {
+  /// Into the [RunResult] as text, and into each [Printed] on
+  /// [Channel.stdout] as it prints it.
+  runResult,
+
+  /// Into a new file in the built folder of the suit the run is in, which
+  /// the web driver may send. The program driver writes it as the program
+  /// prints, and keeps it only when the program exits with code 0: then
+  /// the file is named by its sha256 and the result is [BuiltFileSaved].
+  /// On any other end the driver deletes what it wrote, so no partial
+  /// file, and nothing a refusing program prints, can become one; a
+  /// refusal is read from stderr as a [ProgramRefused]. Nothing
+  /// the program prints on stdout is reported as a [Printed], nor in the
+  /// result's text.
+  builtFile,
+
+  /// Into the result as one [TextWindow], when the program exits with code
+  /// 0 having printed exactly the line [TextWindowRead.toProgramLine]
+  /// writes: then the result is [TextWindowRead]. Nothing the program
+  /// prints on stdout is reported as a [Printed], nor kept as text.
+  textWindow,
+}
+
 /// What a started program is given. How long it may run, and when it is
 /// killed, is the driver's to decide. It holds only text JSON may carry, so
 /// what a program is given can always be written down.
 final class Args {
-  Args._(List<String> args, {required this.stdin, required this.inFolder})
-    : args = List.unmodifiable(args);
+  Args._(
+    List<String> args, {
+    required this.stdin,
+    required this.stdoutGoesTo,
+    required this.inFolder,
+  }) : args = List.unmodifiable(args);
 
-  /// A copy of [args], with [stdin] and [inFolder], or null when an argument
-  /// or [stdin] holds a lone surrogate or a noncharacter (see
-  /// [isInterchangeText]), since JSON may not carry one. A [RelativePath]
-  /// never holds one.
+  /// A copy of [args], with [stdin], [stdoutGoesTo] and [inFolder], or null
+  /// when an argument holds a lone surrogate or a noncharacter (see
+  /// [isInterchangeText]), since JSON may not carry one. A [TextStdin] and
+  /// a [RelativePath] never hold one.
   static Args? parse(
     List<String> args, {
-    String? stdin,
+    StdinSource stdin = const NoStdin(),
+    StdoutGoesTo stdoutGoesTo = StdoutGoesTo.runResult,
     RelativePath inFolder = RelativePath.root,
-  }) => [...args, ?stdin].every(isInterchangeText)
-      ? Args._(args, stdin: stdin, inFolder: inFolder)
+  }) => args.every(isInterchangeText)
+      ? Args._(
+          args,
+          stdin: stdin,
+          stdoutGoesTo: stdoutGoesTo,
+          inFolder: inFolder,
+        )
       : null;
 
   /// Unmodifiable.
   final List<String> args;
 
-  /// Written to the program's stdin, then closed. Null: stdin is closed at
-  /// once.
-  final String? stdin;
+  final StdinSource stdin;
+
+  final StdoutGoesTo stdoutGoesTo;
 
   /// The folder it runs in, relative to the driver's root. Whether this may
   /// leave that root is the operator's choice, enforced by the driver.
   final RelativePath inFolder;
 
-  /// `stdin` is written even when null.
-  JsonObject toJson() =>
-      .of({'args': args, 'stdin': stdin, 'inFolder': inFolder.toJson()});
+  /// Every key is written, defaults included.
+  JsonObject toJson() => .of({
+    'args': args,
+    'stdin': stdin.toJson(),
+    'stdoutGoesTo': stdoutGoesTo.name,
+    'inFolder': inFolder.toJson(),
+  });
 
-  /// [json] as what a program is given; a missing `inFolder` is the root.
-  /// A key it doesn't read, or an `inFolder` not already in normal form,
+  /// [json] as what a program is given; a missing `stdin` is [NoStdin], a
+  /// missing `stdoutGoesTo` is [StdoutGoesTo.runResult], and a missing
+  /// `inFolder` is the root. A key it doesn't read, an `inFolder` not
+  /// already in normal form, or a `stdin` [StdinSource.fromJson] refuses
   /// is a [JsonFieldException], as is a value that is not an object.
   factory Args.fromJson(JsonValue json) => json.asObject().strictly(
     (r) => Args._(
       r.strings('args'),
-      stdin: r.stringOrNull('stdin'),
+      stdin: switch (r.valueOrNull('stdin')) {
+        final stdin? => StdinSource.fromJson(stdin),
+        null => const NoStdin(),
+      },
+      stdoutGoesTo: r.has('stdoutGoesTo')
+          ? r.oneOf('stdoutGoesTo', StdoutGoesTo.values, (s) => s.name)
+          : StdoutGoesTo.runResult,
       inFolder:
           r.parsedOrNull(
             'inFolder',
@@ -116,17 +240,17 @@ final class ListInstalledProgramsRequest extends ProgramRequest {
   const ListInstalledProgramsRequest();
 }
 
-/// What a program did once it started: it [Exited], or it was [Killed].
+/// What a program did once it started: it [Exited], it was [Killed], its
+/// stdout was kept as a built file ([BuiltFileSaved]), it answered with a
+/// window of text ([TextWindowRead]), or it refused ([ProgramRefused]).
 ///
 /// One that never started is [NothingRan], with its own reason, so there is
 /// no such case here.
 sealed class RunResult {
-  const RunResult({required this.stdout, required this.stderr});
+  const RunResult();
 
-  final String stdout;
-  final String stderr;
-
-  /// A `kind` of `exited` or `killed`, then the case's fields.
+  /// A `kind`, then the case's fields. A null `stdout` is written as JSON
+  /// null; a [ProgramRefused] with no line has no `line`.
   ///
   /// Throws a [JsonFieldException] at `stdout`, `stderr` or `why` when that
   /// text holds a lone surrogate or a noncharacter (U+FDD0 to U+FDEF,
@@ -135,55 +259,235 @@ sealed class RunResult {
   /// result replaces each such character with U+FFFD first, in every
   /// [Printed] it reports too. This type never changes text itself.
   JsonObject toJson() => switch (this) {
-    Exited(:final exitCode) => .of({
+    Exited(:final exitCode, :final stdout, :final stderr) => .of({
       'kind': _RunResultKind.exited.name,
       'exitCode': exitCode,
       'stdout': stdout,
       'stderr': stderr,
     }),
-    Killed(:final why) => .of({
+    Killed(:final why, :final stdout, :final stderr) => .of({
       'kind': _RunResultKind.killed.name,
       'why': why,
       'stdout': stdout,
       'stderr': stderr,
     }),
+    BuiltFileSaved(:final file, :final byteCount, :final stderr) => .of({
+      'kind': _RunResultKind.builtFileSaved.name,
+      'sha256': file.hex,
+      'byteCount': byteCount,
+      'stderr': stderr,
+    }),
+    TextWindowRead(:final window, :final release, :final stderr) => .of({
+      'kind': _RunResultKind.textWindowRead.name,
+      'window': window.toJson(),
+      'release': release.toJson(),
+      'stderr': stderr,
+    }),
+    ProgramRefused(:final reason, :final line, :final release) => .of({
+      'kind': _RunResultKind.programRefused.name,
+      'refused': reason.toJson(),
+      'line': ?line,
+      'release': release.toJson(),
+    }),
   };
 
-  /// [json] as a result; a `kind` it doesn't know, or a key that case
-  /// doesn't read, is a [JsonFieldException], as is a value that is not an
-  /// object, [JsonNull] included.
+  /// [json] as a result; a `kind` it doesn't know, a key that case doesn't
+  /// read, or a field its type refuses is a [JsonFieldException] at its
+  /// path, as is a value that is not an object, [JsonNull] included.
   factory RunResult.fromJson(JsonValue json) => json.asObject().strictly(
     (r) => switch (r.oneOf('kind', _RunResultKind.values, (k) => k.name)) {
       _RunResultKind.exited => Exited(
         r.integer('exitCode'),
-        stdout: r.string('stdout'),
+        stdout: _stdoutOrNotKept(r.value('stdout')),
         stderr: r.string('stderr'),
       ),
       _RunResultKind.killed => Killed(
         r.string('why'),
-        stdout: r.string('stdout'),
+        stdout: _stdoutOrNotKept(r.value('stdout')),
         stderr: r.string('stderr'),
       ),
+      _RunResultKind.builtFileSaved => BuiltFileSaved(
+        r.parsed('sha256', ObjectId.parse, _sha256Wanted),
+        byteCount: _countOfAtLeast(0, r.value('byteCount')),
+        stderr: r.string('stderr'),
+      ),
+      _RunResultKind.textWindowRead => TextWindowRead(
+        TextWindow.fromJson(r.value('window')),
+        release: ProgramRelease.fromJson(r.value('release')),
+        stderr: r.string('stderr'),
+      ),
+      _RunResultKind.programRefused => ProgramRefused._read(r),
     },
   );
 }
 
 /// Which case an [RunResult]'s JSON holds; its name is the `kind`.
-enum _RunResultKind { exited, killed }
+enum _RunResultKind {
+  exited,
+  killed,
+  builtFileSaved,
+  textWindowRead,
+  programRefused,
+}
 
-/// It ended by itself, with [exitCode].
+/// [json] as stdout's text, or null when it is [JsonNull]: present, so a
+/// result that forgot it is refused.
+String? _stdoutOrNotKept(JsonValue json) =>
+    json is JsonNull ? null : json.asString();
+
+/// [json] as an integer of at least [least], 0 or 1.
+int _countOfAtLeast(int least, JsonValue json) {
+  final count = json.asInteger();
+  if (count < least) {
+    throw JsonFieldException.at(
+      json.path,
+      least == 0
+          ? const WantedPhrase('an integer of at least 0')
+          : const WantedPhrase('an integer of at least 1'),
+    );
+  }
+  return count;
+}
+
+/// It ended by itself, with [exitCode]. [stdout] is what it printed there,
+/// or null when the run sent stdout anywhere but [StdoutGoesTo.runResult]
+/// and it was not kept: a built file it exited non-zero on, or a line that
+/// was not the answer the run asked for.
 final class Exited extends RunResult {
-  const Exited(this.exitCode, {required super.stdout, required super.stderr});
+  const Exited(this.exitCode, {required this.stdout, required this.stderr});
 
   final int exitCode;
+  final String? stdout;
+  final String stderr;
 }
 
 /// The driver killed it, because [why], such as `timed out after 600s`; it
-/// has no exit code.
+/// has no exit code. [stdout] is what it printed there, or null when the
+/// run sent stdout anywhere but [StdoutGoesTo.runResult].
 final class Killed extends RunResult {
-  const Killed(this.why, {required super.stdout, required super.stderr});
+  const Killed(this.why, {required this.stdout, required this.stderr});
 
   final String why;
+  final String? stdout;
+  final String stderr;
+}
+
+/// It exited with code 0, and what it printed on stdout is now the built
+/// file whose sha256 is [file], [byteCount] bytes long, in the built folder
+/// of the suit it ran in. The bytes themselves are never in a result or the
+/// logbook: the web driver sends the file by its hash.
+final class BuiltFileSaved extends RunResult {
+  /// Throws an [ArgumentError] when [byteCount] is negative: a driver that
+  /// counted the bytes it wrote has a bug.
+  BuiltFileSaved(this.file, {required this.byteCount, required this.stderr}) {
+    if (byteCount < 0) {
+      throw ArgumentError.value(byteCount, 'byteCount', 'is negative');
+    }
+  }
+
+  final ObjectId file;
+  final int byteCount;
+  final String stderr;
+}
+
+/// It exited with code 0, and its stdout was one line answering [window],
+/// from [release]: `{"window":{…},"release":{…}}`, as
+/// [TextWindowRead.toProgramLine] writes it.
+final class TextWindowRead extends RunResult {
+  const TextWindowRead(
+    this.window, {
+    required this.release,
+    required this.stderr,
+  });
+
+  /// The answer a program printed on [stdout], with [stderr], or null when
+  /// [stdout] is not exactly one such line.
+  static TextWindowRead? readProgramLine(
+    String stdout, {
+    required String stderr,
+  }) => _readOrNull(
+    oneLineOfJson(stdout),
+    (json) => json.asObject().strictly(
+      (r) => TextWindowRead(
+        TextWindow.fromJson(r.value('window')),
+        release: ProgramRelease.fromJson(r.value('release')),
+        stderr: stderr,
+      ),
+    ),
+  );
+
+  final TextWindow window;
+  final ProgramRelease release;
+  final String stderr;
+
+  /// The line a program prints on stdout to answer with [window], without
+  /// its `\n`.
+  String toProgramLine() => jsonEncode(
+    JsonObject.of({'window': window.toJson(), 'release': release.toJson()}),
+  );
+}
+
+/// It exited with a code other than 0, and its stderr was one line
+/// refusing the work, because [reason], at [line] of its input when it
+/// names one: `{"refused":"…","line":N,"release":{…}}`, as
+/// [ProgramRefused.toProgramLine] writes it, with `line` left out when
+/// there is none.
+///
+/// Only a run that sends stdout to a built file or a text window is read
+/// this way. A refusal is never a file: such a run's built file is kept
+/// only on exit 0, and its stdout is never kept on any other.
+final class ProgramRefused extends RunResult {
+  /// Throws an [ArgumentError] when [line] is less than 1: lines count
+  /// from 1.
+  ProgramRefused(this.reason, {required this.line, required this.release}) {
+    if (line case final line? when line < 1) {
+      throw ArgumentError.value(line, 'line', 'is less than 1');
+    }
+  }
+
+  /// The refusal a program printed on [stderr], or null when [stderr] is
+  /// not exactly one such line.
+  static ProgramRefused? readProgramLine(String stderr) => _readOrNull(
+    oneLineOfJson(stderr),
+    (json) => json.asObject().strictly(_read),
+  );
+
+  static ProgramRefused _read(RecordingJsonReader r) => ProgramRefused(
+    r.parsed(
+      'refused',
+      RefusalIdentifier.parse,
+      const WantedPhrase('a refusal identifier'),
+    ),
+    line: switch (r.valueOrNull('line')) {
+      final line? => _countOfAtLeast(1, line),
+      null => null,
+    },
+    release: ProgramRelease.fromJson(r.value('release')),
+  );
+
+  final RefusalIdentifier reason;
+  final int? line;
+  final ProgramRelease release;
+
+  /// The line a program prints on stderr to refuse, without its `\n`.
+  String toProgramLine() => jsonEncode(
+    JsonObject.of({
+      'refused': reason.toJson(),
+      'line': ?line,
+      'release': release.toJson(),
+    }),
+  );
+}
+
+/// What [read] makes of [json], or null when [json] is null or [read]
+/// refuses it.
+T? _readOrNull<T>(JsonValue? json, T Function(JsonValue json) read) {
+  if (json == null) return null;
+  try {
+    return read(json);
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Whether [raw] is an absolute path with no empty, `.` or `..` segment and
