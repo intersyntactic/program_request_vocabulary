@@ -9,6 +9,11 @@ import 'program.dart';
 /// [timeLimit], clamped to the driver's own bounds, or after the driver's
 /// default when [timeLimit] is null. [route] and [timeLimit] come from the
 /// flight director's allow, never from [args].
+///
+/// For any other [route], the driver reports no [Printed], and an
+/// [Exited] or [Killed] it returns has a null `output`: nothing raw from
+/// such a run reaches the outcome. The result does not record its route,
+/// so this is the driver's to keep.
 abstract interface class RunsPrograms {
   Future<Outcome<RunResult>> runProgram(
     ProgramName program,

@@ -1,8 +1,9 @@
 import 'package:checked_json/checked_json.dart';
 
-/// The release of the program that answered: its package's name and
-/// version, such as `is_docx_reader` `0.3.0`. A program pins everything it
-/// is built from, so this fixes all the code that ran.
+/// The release the program that answered says it is: its package's name
+/// and version, such as `is_docx_reader` `0.3.0`. The program prints it, so
+/// it is the program's claim; the programs folder, not this, fixes which
+/// build ran.
 final class ProgramRelease {
   const ProgramRelease._(this.name, this.version);
 
@@ -61,8 +62,9 @@ final class TextWindow {
   const TextWindow._(this.text, this.start, this.end, this.total);
 
   /// The window, or null unless `0 <= start <= end <= total`, [text] is
-  /// exactly `end - start` code points long, and JSON may carry [text] (see
-  /// [isInterchangeText]).
+  /// exactly `end - start` code points long, it is empty only when it is
+  /// the last (so reading on from [end] always moves), and JSON may carry
+  /// [text] (see [isInterchangeText]).
   static TextWindow? parse({
     required String text,
     required int start,
@@ -72,6 +74,7 @@ final class TextWindow {
       0 <= start &&
           start <= end &&
           end <= total &&
+          (start < end || end == total) &&
           text.runes.length == end - start &&
           isInterchangeText(text)
       ? TextWindow._(text, start, end, total)

@@ -697,6 +697,12 @@ void main() {
         );
       }
       expect(TextWindow.parse(text: '﷐', start: 0, end: 1, total: 1), isNull);
+      // Empty is a window only at the end, so reading on always moves.
+      expect(TextWindow.parse(text: '', start: 3, end: 3, total: 10), isNull);
+      expect(
+        TextWindow.parse(text: '', start: 10, end: 10, total: 10)?.isLast,
+        isTrue,
+      );
     });
 
     test("reads the program's one line, and writes the same line", () {
