@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+
+- **Breaking, released as a patch:** nothing on 0.8.0 is deployed, and
+  every consumer depends on ^0.8.0. A built file's media type is the
+  flight rule's to set, never the model's.
+  `StdoutToBuiltFile.upTo(mostBytes, contentType)` takes a required
+  `MediaType`, written as `contentType` in its JSON, and `BuiltFileSaved`
+  carries the same `contentType`, so the outcome records what the file is.
+- `MediaType`: a checked `type/subtype` with optional parameters, in the
+  same grammar as is_web_request_vocabulary's `ContentType`, built with
+  `parse` (null for anything else).
+
 ## 0.8.0
 
 - **Breaking:** `Args.stdin` is a `StdinSource`: `NoStdin`, `TextStdin`

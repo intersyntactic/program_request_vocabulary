@@ -44,6 +44,12 @@ const _abcHex =
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 final _hashOfAbc = ObjectId.parse(_abcHex)!;
 
+const _docxJson =
+    '"application/vnd.openxmlformats-officedocument.wordprocessingml.document"';
+final _docx = MediaType.parse(
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+)!;
+
 void main() {
   group('ProgramName', () {
     test('is a JSON string and round-trips', () {
@@ -373,8 +379,8 @@ void main() {
         '{"kind":"outcome"}',
       );
       expect(
-        jsonEncode(StdoutToBuiltFile.upTo(1048576)!.toJson()),
-        '{"kind":"builtFile","mostBytes":1048576}',
+        jsonEncode(StdoutToBuiltFile.upTo(1048576, _docx)!.toJson()),
+        '{"contentType":$_docxJson,"kind":"builtFile","mostBytes":1048576}',
       );
       expect(
         jsonEncode(StdoutToTextWindow.upTo(4000)!.toJson()),
@@ -383,9 +389,10 @@ void main() {
     });
 
     test('builds a cap only of at least 1', () {
-      expect(StdoutToBuiltFile.upTo(0), isNull);
-      expect(StdoutToBuiltFile.upTo(-1), isNull);
-      expect(StdoutToBuiltFile.upTo(1)?.mostBytes, 1);
+      expect(StdoutToBuiltFile.upTo(0, _docx), isNull);
+      expect(StdoutToBuiltFile.upTo(-1, _docx), isNull);
+      expect(StdoutToBuiltFile.upTo(1, _docx)?.mostBytes, 1);
+      expect(StdoutToBuiltFile.upTo(1, _docx)?.contentType, _docx);
       expect(StdoutToTextWindow.upTo(0), isNull);
       expect(StdoutToTextWindow.upTo(1)?.mostChars, 1);
     });
@@ -393,7 +400,7 @@ void main() {
     test('round-trips every case', () {
       for (final route in <StdoutRoute>[
         const StdoutToOutcome(),
-        StdoutToBuiltFile.upTo(10)!,
+        StdoutToBuiltFile.upTo(10, _docx)!,
         StdoutToTextWindow.upTo(20)!,
       ]) {
         final back = StdoutRoute.fromJson(_overTheWire(route.toJson()));
@@ -407,8 +414,20 @@ void main() {
         ('{"kind":"textWindow","mostBytes":9}', null),
         ('{"kind":"builtFile","mostChars":9}', null),
         ('{"kind":"outcome","mostBytes":9}', null),
-        ('{"kind":"builtFile"}', 'mostBytes'),
-        ('{"kind":"builtFile","mostBytes":0}', 'mostBytes'),
+        ('{"kind":"builtFile","contentType":"text/plain"}', 'mostBytes'),
+        (
+          '{"kind":"builtFile","mostBytes":0,"contentType":"text/plain"}',
+          'mostBytes',
+        ),
+        ('{"kind":"builtFile","mostBytes":9}', 'contentType'),
+        (
+          '{"kind":"builtFile","mostBytes":9,"contentType":"docx"}',
+          'contentType',
+        ),
+        (
+          '{"kind":"builtFile","mostBytes":9,"contentType":" text/html"}',
+          'contentType',
+        ),
         ('{"kind":"textWindow","mostChars":0}', 'mostChars'),
         ('{"kind":"file"}', 'kind'),
       ]) {
@@ -418,6 +437,56 @@ void main() {
           reason: json,
         );
       }
+    });
+  });
+
+  group('MediaType', () {
+    test('is type/subtype with optional parameters, nothing else', () {
+      for (final good in [
+        'text/plain',
+        'text/plain; charset=utf-8',
+        'text/plain;charset="utf-8"',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ]) {
+        expect(MediaType.parse(good)?.value, good, reason: good);
+      }
+      for (final bad in [
+        '',
+        'docx',
+        'text/',
+        '/plain',
+        ' text/plain',
+        'text/plain ',
+        'text/plain\n',
+        'text/html; x',
+        'text/html; x=',
+        'text/pl ain',
+        'text/plain\r\nx-injected: 1',
+      ]) {
+        expect(MediaType.parse(bad), isNull, reason: bad);
+      }
+    });
+
+    test('keeps the exact text: no case folding or reordering', () {
+      const raw = 'Text/Plain;  Charset="UTF-8"';
+      final type = MediaType.parse(raw)!;
+      expect(type.value, raw);
+      expect(type, isNot(MediaType.parse('text/plain; charset="UTF-8"')));
+      expect(MediaType.fromJson(_overTheWire(type.toJson())).value, raw);
+    });
+
+    test('round-trips as a JSON string, and refuses without repeating', () {
+      expect(MediaType.fromJson(_overTheWire(_docx.toJson())), _docx);
+      expect(
+        () => MediaType.fromJson(_wire('"secret type"')),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('a media type'), isNot(contains('secret'))),
+          ),
+        ),
+      );
     });
   });
 
@@ -569,33 +638,57 @@ void main() {
   group('a run whose stdout went to a built file', () {
     test('writes the hash and size, never bytes, in sorted order', () {
       expect(
-        jsonEncode(BuiltFileSaved(_hashOfAbc, byteCount: 3).toJson()),
-        '{"byteCount":3,"kind":"builtFileSaved","sha256":"$_abcHex"}',
+        jsonEncode(
+          BuiltFileSaved(_hashOfAbc, byteCount: 3, contentType: _docx).toJson(),
+        ),
+        '{"byteCount":3,"contentType":$_docxJson,"kind":"builtFileSaved",'
+        '"sha256":"$_abcHex"}',
       );
     });
 
     test('round-trips', () {
       final back = RunResult.fromJson(
-        _overTheWire(BuiltFileSaved(_hashOfAbc, byteCount: 3).toJson()),
+        _overTheWire(
+          BuiltFileSaved(_hashOfAbc, byteCount: 3, contentType: _docx).toJson(),
+        ),
       );
       expect(
         back,
         isA<BuiltFileSaved>()
             .having((b) => b.file, 'file', _hashOfAbc)
-            .having((b) => b.byteCount, 'byteCount', 3),
+            .having((b) => b.byteCount, 'byteCount', 3)
+            .having((b) => b.contentType, 'contentType', _docx),
+      );
+    });
+
+    test('refuses a missing or malformed content type, at its path', () {
+      expect(
+        () => RunResult.fromJson(
+          _wire('{"kind":"builtFileSaved","sha256":"$_abcHex","byteCount":3}'),
+        ),
+        _refusedAt('contentType'),
+      );
+      expect(
+        () => RunResult.fromJson(
+          _wire(
+            '{"kind":"builtFileSaved","sha256":"$_abcHex","byteCount":3,'
+            '"contentType":"text/html\\n"}',
+          ),
+        ),
+        _refusedAt('contentType'),
       );
     });
 
     test('refuses a negative size, when built and when read', () {
       expect(
-        () => BuiltFileSaved(_hashOfAbc, byteCount: -1),
+        () => BuiltFileSaved(_hashOfAbc, byteCount: -1, contentType: _docx),
         throwsArgumentError,
       );
       expect(
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"$_abcHex",'
-            '"byteCount":-1}',
+            '"byteCount":-1,"contentType":"text/plain"}',
           ),
         ),
         _refusedAt('byteCount'),
@@ -607,7 +700,7 @@ void main() {
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"secret",'
-            '"byteCount":3}',
+            '"byteCount":3,"contentType":"text/plain"}',
           ),
         ),
         _refusedAt('sha256', sent: 'secret'),
@@ -616,7 +709,7 @@ void main() {
         () => RunResult.fromJson(
           _wire(
             '{"kind":"builtFileSaved","sha256":"$_abcHex",'
-            '"byteCount":3,"stderr":"crash dump"}',
+            '"byteCount":3,"contentType":"text/plain","stderr":"crash dump"}',
           ),
         ),
         _refusedNaming('1 more'),
