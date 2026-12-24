@@ -5,6 +5,7 @@ import 'package:is_content_id/is_content_id.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 
+import 'media_type.dart';
 import 'printed.dart';
 import 'program_answers.dart';
 
@@ -140,9 +141,10 @@ sealed class StdoutRoute {
   /// cap.
   JsonObject toJson() => switch (this) {
     StdoutToOutcome() => .of({'kind': _StdoutRouteKind.outcome.name}),
-    StdoutToBuiltFile(:final mostBytes) => .of({
+    StdoutToBuiltFile(:final mostBytes, :final contentType) => .of({
       'kind': _StdoutRouteKind.builtFile.name,
       'mostBytes': mostBytes,
+      'contentType': contentType.toJson(),
     }),
     StdoutToTextWindow(:final mostChars) => .of({
       'kind': _StdoutRouteKind.textWindow.name,
@@ -151,13 +153,15 @@ sealed class StdoutRoute {
   };
 
   /// [json] as a route. A `kind` it doesn't know, a key that case doesn't
-  /// read (a `mostBytes` on `textWindow`, say), or a cap below 1 is a
+  /// read (a `mostBytes` on `textWindow`, say), a cap below 1, or a
+  /// `contentType` that is not a media type is a
   /// [JsonFieldException] at its path, as is a value that is not an object.
   factory StdoutRoute.fromJson(JsonValue json) => json.asObject().strictly(
     (r) => switch (r.oneOf('kind', _StdoutRouteKind.values, (k) => k.name)) {
       _StdoutRouteKind.outcome => const StdoutToOutcome(),
       _StdoutRouteKind.builtFile => StdoutToBuiltFile._(
         _countOfAtLeast(1, r.value('mostBytes')),
+        MediaType.fromJson(r.value('contentType')),
       ),
       _StdoutRouteKind.textWindow => StdoutToTextWindow._(
         _countOfAtLeast(1, r.value('mostChars')),
@@ -184,15 +188,20 @@ final class StdoutToOutcome extends StdoutRoute {
 /// any other end, or past [mostBytes], the driver deletes what it wrote,
 /// so no partial file, and nothing a refusing program prints, can become
 /// one; a refusal is read from stderr as a [ProgramRefused].
+///
+/// [contentType] is what the file is, set by the flight rule's row with the
+/// rest of the route, never by the model. The driver records it on
+/// [BuiltFileSaved], and a file is sent only as that type.
 final class StdoutToBuiltFile extends StdoutRoute {
-  const StdoutToBuiltFile._(this.mostBytes);
+  const StdoutToBuiltFile._(this.mostBytes, this.contentType);
 
-  /// A route to a built file of at most [mostBytes], or null when
-  /// [mostBytes] is less than 1.
-  static StdoutToBuiltFile? upTo(int mostBytes) =>
-      mostBytes >= 1 ? StdoutToBuiltFile._(mostBytes) : null;
+  /// A route to a built file of at most [mostBytes], kept as [contentType],
+  /// or null when [mostBytes] is less than 1.
+  static StdoutToBuiltFile? upTo(int mostBytes, MediaType contentType) =>
+      mostBytes >= 1 ? StdoutToBuiltFile._(mostBytes, contentType) : null;
 
   final int mostBytes;
+  final MediaType contentType;
 }
 
 /// Into the result as one [TextWindow] of at most [mostChars] code points,
@@ -353,10 +362,11 @@ sealed class RunResult {
       'stdout': output?.stdout,
       'stderr': output?.stderr,
     }),
-    BuiltFileSaved(:final file, :final byteCount) => .of({
+    BuiltFileSaved(:final file, :final byteCount, :final contentType) => .of({
       'kind': _RunResultKind.builtFileSaved.name,
       'sha256': file.hex,
       'byteCount': byteCount,
+      'contentType': contentType.toJson(),
     }),
     TextWindowRead(:final window, :final release) => .of({
       'kind': _RunResultKind.textWindowRead.name,
@@ -387,6 +397,7 @@ sealed class RunResult {
       _RunResultKind.builtFileSaved => BuiltFileSaved(
         r.parsed('sha256', ObjectId.parse, _sha256Wanted),
         byteCount: _countOfAtLeast(0, r.value('byteCount')),
+        contentType: MediaType.fromJson(r.value('contentType')),
       ),
       _RunResultKind.textWindowRead => TextWindowRead(
         TextWindow.fromJson(r.value('window')),
@@ -458,10 +469,19 @@ final class Killed extends RunResult {
 /// file whose sha256 is [file], [byteCount] bytes long, in the built folder
 /// of the suit it ran in. The bytes themselves are never in a result or the
 /// logbook: the web driver sends the file by its hash.
+///
+/// [contentType] is the [StdoutToBuiltFile.contentType] the run's route
+/// set, so the outcome records what the file is. The same bytes can be
+/// built under two types, so the type lives here, beside the run that made
+/// the file, not with the file.
 final class BuiltFileSaved extends RunResult {
   /// Throws an [ArgumentError] when [byteCount] is negative: a driver that
   /// counted the bytes it wrote has a bug.
-  BuiltFileSaved(this.file, {required this.byteCount}) {
+  BuiltFileSaved(
+    this.file, {
+    required this.byteCount,
+    required this.contentType,
+  }) {
     if (byteCount < 0) {
       throw ArgumentError.value(byteCount, 'byteCount', 'is negative');
     }
@@ -469,6 +489,7 @@ final class BuiltFileSaved extends RunResult {
 
   final ObjectId file;
   final int byteCount;
+  final MediaType contentType;
 }
 
 /// It exited with code 0, and its stdout was one line answering [window],
