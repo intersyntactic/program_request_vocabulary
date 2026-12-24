@@ -467,6 +467,14 @@ void main() {
       }
     });
 
+    test('keeps the exact text: no case folding or reordering', () {
+      const raw = 'Text/Plain;  Charset="UTF-8"';
+      final type = MediaType.parse(raw)!;
+      expect(type.value, raw);
+      expect(type, isNot(MediaType.parse('text/plain; charset="UTF-8"')));
+      expect(MediaType.fromJson(_overTheWire(type.toJson())).value, raw);
+    });
+
     test('round-trips as a JSON string, and refuses without repeating', () {
       expect(MediaType.fromJson(_overTheWire(_docx.toJson())), _docx);
       expect(

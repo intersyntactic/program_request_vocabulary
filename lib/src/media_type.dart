@@ -6,6 +6,10 @@ import 'package:checked_json/checked_json.dart';
 /// grammar as is_web_request_vocabulary's `ContentType`, so a built file's
 /// type can be sent as its `content-type` unchanged and compared with one
 /// by value.
+///
+/// [value] is exactly the text parsed: nothing is lowercased, trimmed or
+/// reordered. So two equal types are byte-for-byte the same header, and the
+/// header sent is the one the flight rule's row signed off.
 final class MediaType {
   const MediaType._(this.value);
 
