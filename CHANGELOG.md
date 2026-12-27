@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- **Breaking:** on `is_outcome_vocabulary` ^0.6.0, whose `WhatWouldFixIt`
+  has a fourth case, `getApproval`. `RunsPrograms.runProgram` returns its
+  `Outcome`, so a switch over that enum must handle the new case. This
+  package's own types and JSON are unchanged.
+
 ## 0.8.1
 
 - **Breaking, released as a patch:** nothing on 0.8.0 is deployed, and
