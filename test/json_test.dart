@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_content_id/is_content_id.dart';
+import 'package:is_media_type/is_media_type.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
@@ -437,56 +438,6 @@ void main() {
           reason: json,
         );
       }
-    });
-  });
-
-  group('MediaType', () {
-    test('is type/subtype with optional parameters, nothing else', () {
-      for (final good in [
-        'text/plain',
-        'text/plain; charset=utf-8',
-        'text/plain;charset="utf-8"',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      ]) {
-        expect(MediaType.parse(good)?.value, good, reason: good);
-      }
-      for (final bad in [
-        '',
-        'docx',
-        'text/',
-        '/plain',
-        ' text/plain',
-        'text/plain ',
-        'text/plain\n',
-        'text/html; x',
-        'text/html; x=',
-        'text/pl ain',
-        'text/plain\r\nx-injected: 1',
-      ]) {
-        expect(MediaType.parse(bad), isNull, reason: bad);
-      }
-    });
-
-    test('keeps the exact text: no case folding or reordering', () {
-      const raw = 'Text/Plain;  Charset="UTF-8"';
-      final type = MediaType.parse(raw)!;
-      expect(type.value, raw);
-      expect(type, isNot(MediaType.parse('text/plain; charset="UTF-8"')));
-      expect(MediaType.fromJson(_overTheWire(type.toJson())).value, raw);
-    });
-
-    test('round-trips as a JSON string, and refuses without repeating', () {
-      expect(MediaType.fromJson(_overTheWire(_docx.toJson())), _docx);
-      expect(
-        () => MediaType.fromJson(_wire('"secret type"')),
-        throwsA(
-          isA<JsonFieldException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('a media type'), isNot(contains('secret'))),
-          ),
-        ),
-      );
     });
   });
 

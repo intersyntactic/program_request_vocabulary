@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- **Breaking:** on `is_outcome_vocabulary` ^0.6.0, whose `WhatWouldFixIt`
+  has a fourth case, `getApproval`. `RunsPrograms.runProgram` returns its
+  `Outcome`, so a switch over that enum must handle the new case.
+- **Breaking:** `MediaType` moves to the new package `is_media_type`
+  ^0.1.0, unchanged and shared with is_web_request_vocabulary. Import it
+  from there; this package no longer exports it. The JSON is the same.
+
 ## 0.8.1
 
 - **Breaking, released as a patch:** nothing on 0.8.0 is deployed, and

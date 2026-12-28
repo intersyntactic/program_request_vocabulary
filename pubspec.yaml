@@ -2,7 +2,7 @@ name: is_program_request_vocabulary
 description: >-
   Starting programs by name: what a program is given, what it did, the
   requests, and the driver interfaces.
-version: 0.8.1
+version: 0.9.0
 repository: https://github.com/intersyntactic/program_request_vocabulary
 
 environment:
@@ -11,7 +11,8 @@ environment:
 dependencies:
   checked_json: ^0.7.5
   is_content_id: ^0.2.1
-  is_outcome_vocabulary: ^0.5.0
+  is_media_type: ^0.1.0
+  is_outcome_vocabulary: ^0.6.0
   is_relative_path_vocabulary: ^0.2.2
 
 dev_dependencies:
