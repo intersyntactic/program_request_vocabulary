@@ -30,4 +30,5 @@ counted, so a misspelt field is an error, not a field silently missing.
 `Printed` and `ProgramRequest` have no JSON.
 
 It holds types and does nothing, and depends only on `dart:core`,
-`checked_json` and other vocabularies.
+`checked_json`, other vocabularies and the leaf type packages
+`is_content_id` and `is_media_type`.

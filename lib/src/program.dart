@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_content_id/is_content_id.dart';
+import 'package:is_media_type/is_media_type.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 
-import 'media_type.dart';
 import 'printed.dart';
 import 'program_answers.dart';
 
